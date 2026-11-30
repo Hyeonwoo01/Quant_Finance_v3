@@ -217,7 +217,8 @@ def main(argv=None) -> int:
         print(f"decision={d}")
         return 0
     if args.forecast:
-        forecast(args.data_dir)
+        r = forecast(args.data_dir)
+        print(f"status={r['status']}")              # 워크플로가 읽는다 (stale이면 KRX 수집을 직접 실행하고 다시 예측)
         return 0
     settle(args.data_dir)
     return 0
