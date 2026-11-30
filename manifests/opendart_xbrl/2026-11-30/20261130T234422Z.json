@@ -1,0 +1,120 @@
+{
+  "code_version": "e301a456537be71e6827b933a2004928cf07131d",
+  "contract_id": "opendart_xbrl_v1",
+  "counts": {
+    "added": 1,
+    "reports": 8,
+    "segment_no_segment_table": 7,
+    "segment_ok": 1,
+    "unchanged": 29
+  },
+  "errors": [],
+  "finished_at_utc": "2026-11-30T23:58:12.568158+00:00",
+  "permission": {
+    "approval_status": "approved_for_public_display",
+    "attribution_required": true,
+    "license_url": "https://opendart.fss.or.kr/intro/terms.do",
+    "permission_reference": "OpenDART 이용약관(2020-01-21 시행) 2026-11-09 원문 검토 — DATA_SOURCES.md#opendart"
+  },
+  "requests": [
+    {
+      "bytes": 1081431,
+      "endpoint": "fnlttXbrl.xml",
+      "geography": "NO_GEOGRAPHY",
+      "rcept_no": "20261130000485",
+      "reprt_code": "11014",
+      "seconds": 81.8,
+      "segment": "NO_SEGMENT_TABLE",
+      "sha256": "fb24ad0af55da4d8db4562ac94b1a94dedfda091a8470ccfea90d6396653af8d",
+      "values": 0
+    },
+    {
+      "bytes": 838333,
+      "endpoint": "fnlttXbrl.xml",
+      "geography": "NO_GEOGRAPHY",
+      "rcept_no": "20261130000675",
+      "reprt_code": "11014",
+      "seconds": 63.2,
+      "segment": "NO_SEGMENT_TABLE",
+      "sha256": "f620b59631a07220c16d7b6a6612d8fe48c14a5c9a44e63ae62df61cd6224be3",
+      "values": 0
+    },
+    {
+      "bytes": 528892,
+      "endpoint": "fnlttXbrl.xml",
+      "geography": "NO_GEOGRAPHY",
+      "rcept_no": "20261130001083",
+      "reprt_code": "11014",
+      "seconds": 43.8,
+      "segment": "NO_SEGMENT_TABLE",
+      "sha256": "c08c2f870bfa76e25a82e2ec5b58076671e14094c6b375e7f477e5aad6319f8c",
+      "values": 0
+    },
+    {
+      "bytes": 1474917,
+      "endpoint": "fnlttXbrl.xml",
+      "geography": "NO_GEOGRAPHY",
+      "rcept_no": "20261130001434",
+      "reprt_code": "11014",
+      "seconds": 113.2,
+      "segment": "NO_SEGMENT_TABLE",
+      "sha256": "ffa0c470f3550e5d6381b3e26c1268e88192980f46bc5814688dbcc6bd9e8e40",
+      "values": 0
+    },
+    {
+      "bytes": 851658,
+      "endpoint": "fnlttXbrl.xml",
+      "geography": "NO_GEOGRAPHY",
+      "rcept_no": "20261130001510",
+      "reprt_code": "11014",
+      "seconds": 65.5,
+      "segment": "NO_SEGMENT_TABLE",
+      "sha256": "543a82667601899a4ea899b647256014390e73e0ab2b1b42fe0e8c81eb79929f",
+      "values": 0
+    },
+    {
+      "bytes": 1553493,
+      "endpoint": "fnlttXbrl.xml",
+      "geography": "OK",
+      "rcept_no": "20261130001517",
+      "reprt_code": "11014",
+      "seconds": 114.1,
+      "segment": "OK",
+      "sha256": "7cee72d0dbc52f80a0645caecb5866b306f1de3bc10b80ab3958bc707a4aab7b",
+      "values": 22
+    },
+    {
+      "bytes": 871823,
+      "endpoint": "fnlttXbrl.xml",
+      "geography": "NO_GEOGRAPHY",
+      "rcept_no": "20261130001541",
+      "reprt_code": "11014",
+      "seconds": 63.9,
+      "segment": "NO_SEGMENT_TABLE",
+      "sha256": "9eabb349d1986c3e8ff9329b38613183116b93ba037eb515301b94166e2a530f",
+      "values": 0
+    },
+    {
+      "bytes": 727347,
+      "endpoint": "fnlttXbrl.xml",
+      "geography": "NO_GEOGRAPHY",
+      "rcept_no": "20261130001683",
+      "reprt_code": "11014",
+      "seconds": 53.3,
+      "segment": "NO_SEGMENT_TABLE",
+      "sha256": "fdbac9c411b7e8805c8561a08e3ab4980a5c990fadb243c61ad0a5e3fd59f94d",
+      "values": 0
+    }
+  ],
+  "run_id": "20261130T234422Z",
+  "schema_version": "manifest-1",
+  "source_id": "opendart_xbrl",
+  "started_at_utc": "2026-11-30T23:48:13.716819+00:00",
+  "status": "ok",
+  "target": {
+    "minutes": 25.0,
+    "queued": 8,
+    "remaining": 0
+  },
+  "warnings": []
+}

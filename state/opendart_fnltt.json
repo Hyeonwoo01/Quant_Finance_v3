@@ -13234,6 +13234,132 @@
    "rcept_dt": "20261127",
    "report_nm": "[기재정정]분기보고서 (2026.09)",
    "reprt_code": "11014"
+  },
+  "20261130000485": {
+   "bsns_year": 2026,
+   "cfs_checked": true,
+   "corp_code": "00135917",
+   "corp_name": "한화손해보험",
+   "done_at_utc": "2026-11-30T23:46:20.538438+00:00",
+   "fs_divs": [
+    "OFS",
+    "CFS"
+   ],
+   "kind": "분기보고서",
+   "period_end": "2026-09-30",
+   "rcept_dt": "20261130",
+   "report_nm": "[기재정정]분기보고서 (2026.09)",
+   "reprt_code": "11014"
+  },
+  "20261130000675": {
+   "bsns_year": 2026,
+   "cfs_checked": true,
+   "corp_code": "00113191",
+   "corp_name": "코리안리",
+   "done_at_utc": "2026-11-30T23:46:40.811702+00:00",
+   "fs_divs": [
+    "OFS",
+    "CFS"
+   ],
+   "kind": "분기보고서",
+   "period_end": "2026-09-30",
+   "rcept_dt": "20261130",
+   "report_nm": "[기재정정]분기보고서 (2026.09)",
+   "reprt_code": "11014"
+  },
+  "20261130001083": {
+   "bsns_year": 2026,
+   "cfs_checked": true,
+   "corp_code": "00103176",
+   "corp_name": "흥국화재",
+   "done_at_utc": "2026-11-30T23:46:46.878243+00:00",
+   "fs_divs": [
+    "OFS"
+   ],
+   "kind": "분기보고서",
+   "period_end": "2026-09-30",
+   "rcept_dt": "20261130",
+   "report_nm": "[기재정정]분기보고서 (2026.09)",
+   "reprt_code": "11014"
+  },
+  "20261130001434": {
+   "bsns_year": 2026,
+   "cfs_checked": true,
+   "corp_code": "00113058",
+   "corp_name": "한화생명",
+   "done_at_utc": "2026-11-30T23:47:07.067077+00:00",
+   "fs_divs": [
+    "OFS",
+    "CFS"
+   ],
+   "kind": "분기보고서",
+   "period_end": "2026-09-30",
+   "rcept_dt": "20261130",
+   "report_nm": "[기재정정]분기보고서 (2026.09)",
+   "reprt_code": "11014"
+  },
+  "20261130001510": {
+   "bsns_year": 2026,
+   "cfs_checked": true,
+   "corp_code": "00112332",
+   "corp_name": "미래에셋생명",
+   "done_at_utc": "2026-11-30T23:47:23.654062+00:00",
+   "fs_divs": [
+    "OFS",
+    "CFS"
+   ],
+   "kind": "분기보고서",
+   "period_end": "2026-09-30",
+   "rcept_dt": "20261130",
+   "report_nm": "[기재정정]분기보고서 (2026.09)",
+   "reprt_code": "11014"
+  },
+  "20261130001517": {
+   "bsns_year": 2026,
+   "cfs_checked": true,
+   "corp_code": "00160588",
+   "corp_name": "한화",
+   "done_at_utc": "2026-11-30T23:47:42.038715+00:00",
+   "fs_divs": [
+    "OFS",
+    "CFS"
+   ],
+   "kind": "분기보고서",
+   "period_end": "2026-09-30",
+   "rcept_dt": "20261130",
+   "report_nm": "[기재정정]분기보고서 (2026.09)",
+   "reprt_code": "11014"
+  },
+  "20261130001541": {
+   "bsns_year": 2026,
+   "cfs_checked": true,
+   "corp_code": "00164973",
+   "corp_name": "현대해상",
+   "done_at_utc": "2026-11-30T23:48:01.300581+00:00",
+   "fs_divs": [
+    "OFS",
+    "CFS"
+   ],
+   "kind": "분기보고서",
+   "period_end": "2026-09-30",
+   "rcept_dt": "20261130",
+   "report_nm": "[기재정정]분기보고서 (2026.09)",
+   "reprt_code": "11014"
+  },
+  "20261130001683": {
+   "bsns_year": 2026,
+   "cfs_checked": true,
+   "corp_code": "00113562",
+   "corp_name": "롯데손해보험",
+   "done_at_utc": "2026-11-30T23:48:13.705679+00:00",
+   "fs_divs": [
+    "OFS"
+   ],
+   "kind": "분기보고서",
+   "period_end": "2026-09-30",
+   "rcept_dt": "20261130",
+   "report_nm": "[기재정정]분기보고서 (2026.09)",
+   "reprt_code": "11014"
   }
  },
  "gave_up": {
@@ -13264,33 +13390,33 @@
  },
  "pending": {
   "20261116001673": {
-   "attempts": 26,
+   "attempts": 27,
    "corp_code": "00166272",
    "corp_name": "화승코퍼레이션",
    "first_seen_utc": "2026-11-17T04:03:57.515361+00:00",
-   "last_try_utc": "2026-11-30T02:49:37.414369+00:00",
+   "last_try_utc": "2026-11-30T23:45:54.103168+00:00",
    "rcept_dt": "20261116",
    "rcept_no": "20261116001673",
    "report_nm": "분기보고서 (2026.09)",
    "rm": "정"
   },
   "20261116002103": {
-   "attempts": 26,
+   "attempts": 27,
    "corp_code": "00102618",
    "corp_name": "계양전기",
    "first_seen_utc": "2026-11-17T04:03:57.516677+00:00",
-   "last_try_utc": "2026-11-30T02:49:41.573311+00:00",
+   "last_try_utc": "2026-11-30T23:45:59.125408+00:00",
    "rcept_dt": "20261116",
    "rcept_no": "20261116002103",
    "report_nm": "분기보고서 (2026.09)",
    "rm": "정"
   },
   "20261127001524": {
-   "attempts": 9,
+   "attempts": 10,
    "corp_code": "00838500",
    "corp_name": "엘브이엠씨",
    "first_seen_utc": "2026-11-27T19:42:39.115219+00:00",
-   "last_try_utc": "2026-11-30T02:49:44.392966+00:00",
+   "last_try_utc": "2026-11-30T23:46:02.714325+00:00",
    "rcept_dt": "20261127",
    "rcept_no": "20261127001524",
    "report_nm": "분기보고서 (2026.09)",

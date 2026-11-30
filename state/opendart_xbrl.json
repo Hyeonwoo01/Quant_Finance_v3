@@ -6616,6 +6616,70 @@
    "geography": "NO_GEOGRAPHY",
    "segment": "NO_SEGMENT_TABLE",
    "values": 0
+  },
+  "20261130000485": {
+   "corp_code": "00135917",
+   "corp_name": "한화손해보험",
+   "done_at_utc": "2026-11-30T23:49:35.528464+00:00",
+   "geography": "NO_GEOGRAPHY",
+   "segment": "NO_SEGMENT_TABLE",
+   "values": 0
+  },
+  "20261130000675": {
+   "corp_code": "00113191",
+   "corp_name": "코리안리",
+   "done_at_utc": "2026-11-30T23:50:38.751143+00:00",
+   "geography": "NO_GEOGRAPHY",
+   "segment": "NO_SEGMENT_TABLE",
+   "values": 0
+  },
+  "20261130001083": {
+   "corp_code": "00103176",
+   "corp_name": "흥국화재",
+   "done_at_utc": "2026-11-30T23:51:22.519236+00:00",
+   "geography": "NO_GEOGRAPHY",
+   "segment": "NO_SEGMENT_TABLE",
+   "values": 0
+  },
+  "20261130001434": {
+   "corp_code": "00113058",
+   "corp_name": "한화생명",
+   "done_at_utc": "2026-11-30T23:53:15.704872+00:00",
+   "geography": "NO_GEOGRAPHY",
+   "segment": "NO_SEGMENT_TABLE",
+   "values": 0
+  },
+  "20261130001510": {
+   "corp_code": "00112332",
+   "corp_name": "미래에셋생명",
+   "done_at_utc": "2026-11-30T23:54:21.194012+00:00",
+   "geography": "NO_GEOGRAPHY",
+   "segment": "NO_SEGMENT_TABLE",
+   "values": 0
+  },
+  "20261130001517": {
+   "corp_code": "00160588",
+   "corp_name": "한화",
+   "done_at_utc": "2026-11-30T23:56:15.306791+00:00",
+   "geography": "OK",
+   "segment": "OK",
+   "values": 22
+  },
+  "20261130001541": {
+   "corp_code": "00164973",
+   "corp_name": "현대해상",
+   "done_at_utc": "2026-11-30T23:57:19.232180+00:00",
+   "geography": "NO_GEOGRAPHY",
+   "segment": "NO_SEGMENT_TABLE",
+   "values": 0
+  },
+  "20261130001683": {
+   "corp_code": "00113562",
+   "corp_name": "롯데손해보험",
+   "done_at_utc": "2026-11-30T23:58:12.565341+00:00",
+   "geography": "NO_GEOGRAPHY",
+   "segment": "NO_SEGMENT_TABLE",
+   "values": 0
   }
  },
  "gave_up": {
