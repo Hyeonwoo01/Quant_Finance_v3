@@ -30,6 +30,7 @@ on:
 
 permissions:
   contents: read
+  actions: write              # D−2 종가가 아직 없으면 krx-daily 수집을 직접 실행(workflow_dispatch)하려고
 
 concurrency:
   group: live-forecast        # 수집(private-data)과 다른 그룹: 대기 중인 수집 실행을 밀어내지 않게
@@ -71,8 +72,35 @@ jobs:
           path: private_data
           fetch-depth: 1
       - name: 예측 기록
+        id: fc
         if: env.MODE == 'forecast' && steps.due.outputs.due == 'true'
-        run: python -m orchestration.live_forecast --data-dir private_data --forecast
+        run: |
+          python -m orchestration.live_forecast --data-dir private_data --forecast | tee fc.log
+          echo "status=$(grep -o 'status=[a-z_]*' fc.log | tail -1 | cut -d= -f2)" >> "$GITHUB_OUTPUT"
+      # GitHub 예약 실행은 늦거나 통째로 건너뛰어진다 (2026-11-28·30 krx-daily 수집 예약이 하나도 안 돎).
+      # D−2 종가가 아직 없으면 수집을 직접 실행하고(workflow_dispatch는 바로 돈다) 끝나면 한 번 더 예측한다.
+      - name: 시세가 아직이면 KRX 수집을 직접 실행하고 다시 예측
+        if: steps.fc.outputs.status == 'stale'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          curl -sS -f -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$REPO/actions/workflows/krx-daily.yml/dispatches" \
+            -d '{"ref":"main","inputs":{"mode":"collect"}}'
+          echo "krx-daily 수집 실행 요청 ($since)"
+          state=""
+          for i in $(seq 1 50); do
+            sleep 30
+            state=$(curl -sS -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/$REPO/actions/workflows/krx-daily.yml/runs?event=workflow_dispatch&per_page=5" | \
+              SINCE="$since" python3 -c "import json,os,sys; r=[x for x in json.load(sys.stdin)['workflow_runs'] if x['created_at']>=os.environ['SINCE']]; print(f\"{r[-1]['status']} {r[-1]['conclusion']}\" if r else 'none')")
+            case "$state" in completed*) break;; esac
+          done
+          echo "krx-daily 수집: $state"
+          git -C private_data fetch -q --depth 1 origin HEAD && git -C private_data reset -q --hard FETCH_HEAD
+          python -m orchestration.live_forecast --data-dir private_data --forecast
       - name: 점검 (지난 판단일, 기록 안 함)
         if: env.MODE == 'dryrun'
         env:
