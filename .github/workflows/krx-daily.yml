@@ -22,9 +22,9 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "collect = 최근 며칠 수집, backfill = start~end 과거 채우기, redo = redo_days를 지우고 다시 받기, check = 키·활용신청 확인, probe = 응답 구조 확인, compare = 공급원끼리 값 대조 (check·probe·compare는 저장 없음), migrate = 저장된 JSON Lines를 Parquet로 옮기기 (호출 없음), derive = krx 원본으로 기준가 시리즈 다시 만들기 (호출 없음), pubcheck = krx 최근 세션 자료가 지금 있는지 관측, rulecheck = 가격제한폭 계산 방식을 실제 시세로 검증 (값 없이 건수만)"
+        description: "collect = 최근 며칠 수집, backfill = start~end 과거 채우기, redo = redo_days를 지우고 다시 받기, check = 키·활용신청 확인, probe = 응답 구조 확인, compare = 공급원끼리 값 대조 (check·probe·compare는 저장 없음), migrate = 저장된 JSON Lines를 Parquet로 옮기기 (호출 없음), derive = krx 원본으로 기준가 시리즈 다시 만들기 (호출 없음), pubcheck = krx 최근 세션 자료가 지금 있는지 관측, rulecheck = 가격제한폭 계산 방식을 실제 시세로 검증 (값 없이 건수만), pubreport = 공개 관측 기록 요약 (호출 없음)"
         type: choice
-        options: [collect, backfill, redo, check, probe, compare, migrate, derive, pubcheck, rulecheck]
+        options: [collect, backfill, redo, check, probe, compare, migrate, derive, pubcheck, rulecheck, pubreport]
         default: collect
       source:
         description: "공급원 (all = 키가 있는 공급원 모두)"
@@ -131,6 +131,7 @@ jobs:
               migrate) python -m orchestration.krx_daily --source "$src" --data-dir private_data --migrate-parquet ;;
               derive) python -m orchestration.krx_daily --source "$src" --data-dir private_data --derive-from-raw ;;
               pubcheck) python -m orchestration.krx_daily --source "$src" --data-dir private_data --observe-publication ;;
+              pubreport) python -m orchestration.krx_daily --source "$src" --data-dir private_data --publication-report ;;
               backfill)
                 if [ -z "$START" ]; then echo "backfill에는 start가 필요"; return 2; fi
                 python -m orchestration.krx_daily --source "$src" --data-dir private_data --start "$START" ${END:+--end "$END"} ;;
@@ -143,7 +144,7 @@ jobs:
           status=0
           for src in fsc krx; do
             [ "$SOURCE" = all ] || [ "$SOURCE" = "$src" ] || continue
-            if [ "$src" = fsc ] && { [ "$MODE" = derive ] || [ "$MODE" = pubcheck ]; }; then continue; fi
+            if [ "$src" = fsc ] && { [ "$MODE" = derive ] || [ "$MODE" = pubcheck ] || [ "$MODE" = pubreport ]; }; then continue; fi
             if [ "$src" = fsc ] && [ -z "$DATA_GO_KR_KEY" ]; then echo "fsc: DATA_GO_KR_KEY 없음 — 건너뜀"; continue; fi
             if [ "$src" = krx ] && [ -z "$KRX_API_KEY" ]; then echo "krx: KRX_API_KEY 없음 — 건너뜀"; continue; fi
             echo "== $src"

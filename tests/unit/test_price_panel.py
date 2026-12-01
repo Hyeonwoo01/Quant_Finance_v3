@@ -109,3 +109,17 @@ def test_observe_publication_logs_without_storing(private_dir):
     line = json.loads((private_dir / PUBLICATION_LOG).read_text().splitlines()[0])
     assert line["bas_dd"] == "2026-11-10" and line["checked_at_kst"].startswith("2026-11-10T18:05")
     assert not (private_dir / "pit_versions").exists()
+
+
+def test_publication_report_bounds():
+    import json as _json
+    from orchestration.krx_daily import publication_report
+    lines = [_json.dumps({"bas_dd": "2026-11-16", "checked_at_utc": t, "available": a}) for t, a in (
+        ("2026-11-16T09:17:00+00:00", False),     # 18:17 KST = 장 마감 +2.78시간, 없음
+        ("2026-11-16T12:47:00+00:00", True),      # 21:47 KST = +6.28시간, 있음
+        ("2026-11-16T21:13:00+00:00", True))] + [
+        _json.dumps({"bas_dd": "2026-11-17", "checked_at_utc": "2026-11-17T21:13:00+00:00", "available": True})]
+    r = publication_report(lines)
+    assert r["days"] == 2 and r["days_seen"] == 2 and r["contradictions"] == 0
+    assert abs(r["by_day"]["2026-11-16"]["last_missing_h"] - 2.783) < 0.01
+    assert abs(r["first_seen_h_min"] - 6.283) < 0.01 and abs(r["first_seen_h_max"] - 14.717) < 0.01

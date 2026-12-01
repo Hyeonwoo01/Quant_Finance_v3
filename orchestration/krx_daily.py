@@ -69,6 +69,34 @@ def last_published(now_utc: datetime) -> date:
     return cal.previous_session(ready).date()
 
 
+def publication_report(lines: list) -> dict:
+    """공개 관측 기록(state/krx_publication_log.jsonl의 행들) → 기준일마다 '아직 없음'이 관측된 가장 늦은 시각과
+    '있음'이 관측된 가장 이른 시각 (그날 장 마감 15:30 KST부터 몇 시간 뒤인지). 공개 시각은 그 사이에 있다."""
+    import pandas as pd
+    by_day: dict = {}
+    for ln in lines:
+        r = json.loads(ln) if isinstance(ln, str) else ln
+        d = date.fromisoformat(r["bas_dd"])
+        close = datetime.combine(d, datetime.min.time().replace(hour=15, minute=30), tzinfo=KST)
+        h = (datetime.fromisoformat(r["checked_at_utc"]) - close).total_seconds() / 3600
+        b = by_day.setdefault(d, {"last_missing_h": None, "first_seen_h": None, "checks": 0})
+        b["checks"] += 1
+        if r.get("available"):
+            b["first_seen_h"] = h if b["first_seen_h"] is None else min(b["first_seen_h"], h)
+        else:
+            b["last_missing_h"] = h if b["last_missing_h"] is None else max(b["last_missing_h"], h)
+    seen = [v["first_seen_h"] for v in by_day.values() if v["first_seen_h"] is not None]
+    missing = [v["last_missing_h"] for v in by_day.values() if v["last_missing_h"] is not None]
+    contradictions = sum(1 for v in by_day.values() if v["first_seen_h"] is not None and v["last_missing_h"] is not None
+                         and v["last_missing_h"] > v["first_seen_h"])
+    return {"days": len(by_day), "days_seen": len(seen),
+            "first_seen_h_max": max(seen) if seen else None,         # 이 시간 뒤에는 관측한 모든 날 자료가 있었다
+            "first_seen_h_min": min(seen) if seen else None,
+            "last_missing_h_max": max(missing) if missing else None,  # 이만큼 지나도 없던 날이 있었다
+            "contradictions": contradictions,                         # 있음 뒤에 다시 없음 (공급자 쪽 일시 오류 등)
+            "by_day": {str(k): v for k, v in sorted(by_day.items())}}
+
+
 def last_closed_session(now_utc: datetime) -> date:
     """장이 끝난(15:45 KST 이후) 가장 최근 KRX 세션."""
     cal = calendar(KR_VENUE)
@@ -366,6 +394,7 @@ def main(argv=None) -> int:
     ap.add_argument("--source", choices=["fsc", "krx"], default=os.environ.get("QF_PRICE_SOURCE", "fsc"))
     ap.add_argument("--data-dir", default=os.environ.get("QF_PRIVATE_DATA_DIR", "private_data"))
     ap.add_argument("--lookback-sessions", type=int, default=5)
+    ap.add_argument("--publication-report", action="store_true", help="공개 관측 기록 요약 (호출 없음, 시각만 출력)")
     ap.add_argument("--start", help="과거 채우기 시작 기준일 (YYYY-MM-DD). 이미 받은 날은 건너뛴다")
     ap.add_argument("--end", help="과거 채우기 끝 기준일 (기본: 공급자가 이미 준 마지막 기준일)")
     ap.add_argument("--max-calls", type=int, default=2000, help="이번 실행의 호출 상한 (개발계정 하루 10,000건)")
@@ -417,6 +446,18 @@ def main(argv=None) -> int:
                 for w in m.errors[:5]:
                     print("오류:", w)
                 return 0 if m.status != "failed" else 1
+            if args.publication_report:
+                p = Path(args.data_dir) / PUBLICATION_LOG
+                lines = p.read_text(encoding="utf-8").splitlines() if p.exists() else []
+                rep = publication_report([x for x in lines if x.strip()])
+                print(f"공개 관측 {sum(v['checks'] for v in rep['by_day'].values())}회, 기준일 {rep['days']}일 "
+                      f"(있음이 관측된 날 {rep['days_seen']}일, 있음 뒤 다시 없음 {rep['contradictions']}일)")
+                fmt = lambda h: "—" if h is None else f"장 마감 {h:+.1f}시간"
+                print(f"  있음 첫 관측: 가장 이른 날 {fmt(rep['first_seen_h_min'])}, 가장 늦은 날 {fmt(rep['first_seen_h_max'])}")
+                print(f"  없음 마지막 관측: 가장 늦은 {fmt(rep['last_missing_h_max'])}")
+                for d, v in rep["by_day"].items():
+                    print(f"  {d}: 없음 마지막 {fmt(v['last_missing_h'])} / 있음 처음 {fmt(v['first_seen_h'])} ({v['checks']}회)")
+                return 0
             if args.observe_publication:
                 day = last_closed_session(now)
                 rec = KrxRun(source, args.data_dir).observe_publication(day)
