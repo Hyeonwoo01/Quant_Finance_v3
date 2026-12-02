@@ -6680,6 +6680,38 @@
    "geography": "NO_GEOGRAPHY",
    "segment": "NO_SEGMENT_TABLE",
    "values": 0
+  },
+  "20261201000337": {
+   "corp_code": "00101044",
+   "corp_name": "에이프로젠바이오로직스",
+   "done_at_utc": "2026-12-02T08:15:31.516553+00:00",
+   "geography": "NO_GEOGRAPHY",
+   "segment": "NO_SEGMENT_TABLE",
+   "values": 0
+  },
+  "20261201000342": {
+   "corp_code": "00101044",
+   "corp_name": "에이프로젠바이오로직스",
+   "done_at_utc": "2026-12-02T08:15:35.385241+00:00",
+   "geography": "NO_GEOGRAPHY",
+   "segment": "NO_SEGMENT_TABLE",
+   "values": 0
+  },
+  "20261201000348": {
+   "corp_code": "00101044",
+   "corp_name": "에이프로젠바이오로직스",
+   "done_at_utc": "2026-12-02T08:16:19.316970+00:00",
+   "geography": "NO_GEOGRAPHY",
+   "segment": "OK",
+   "values": 10
+  },
+  "20261201000350": {
+   "corp_code": "00101044",
+   "corp_name": "에이프로젠바이오로직스",
+   "done_at_utc": "2026-12-02T08:16:22.808525+00:00",
+   "geography": "NO_GEOGRAPHY",
+   "segment": "OK",
+   "values": 8
   }
  },
  "gave_up": {

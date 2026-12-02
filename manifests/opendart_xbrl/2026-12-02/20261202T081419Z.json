@@ -1,0 +1,76 @@
+{
+  "code_version": "40ecedad50cf8ba6527cd1d9ec1de6f023c681e8",
+  "contract_id": "opendart_xbrl_v1",
+  "counts": {
+    "added": 22,
+    "reports": 4,
+    "segment_no_segment_table": 2,
+    "segment_ok": 2,
+    "unchanged": 0
+  },
+  "errors": [],
+  "finished_at_utc": "2026-12-02T08:16:22.812062+00:00",
+  "permission": {
+    "approval_status": "approved_for_public_display",
+    "attribution_required": true,
+    "license_url": "https://opendart.fss.or.kr/intro/terms.do",
+    "permission_reference": "OpenDART 이용약관(2020-01-21 시행) 2026-11-09 원문 검토 — DATA_SOURCES.md#opendart"
+  },
+  "requests": [
+    {
+      "bytes": 215859,
+      "endpoint": "fnlttXbrl.xml",
+      "geography": "NO_GEOGRAPHY",
+      "rcept_no": "20261201000337",
+      "reprt_code": "11011",
+      "seconds": 1.6,
+      "segment": "NO_SEGMENT_TABLE",
+      "sha256": "eff058b1dd32d88eaf4ac360c90a91cfa224f81f77bedee7652ccecc1aefeb31",
+      "values": 0
+    },
+    {
+      "bytes": 93877,
+      "endpoint": "fnlttXbrl.xml",
+      "geography": "NO_GEOGRAPHY",
+      "rcept_no": "20261201000342",
+      "reprt_code": "11011",
+      "seconds": 3.9,
+      "segment": "NO_SEGMENT_TABLE",
+      "sha256": "f8073f346c99999b91a90b10295a2df704a9c79be333d1a7cdc35400b8515e37",
+      "values": 0
+    },
+    {
+      "bytes": 827934,
+      "endpoint": "fnlttXbrl.xml",
+      "geography": "NO_GEOGRAPHY",
+      "rcept_no": "20261201000348",
+      "reprt_code": "11011",
+      "seconds": 43.9,
+      "segment": "OK",
+      "sha256": "74143c48e75fffb7f2e6330f6a2d9b8a70aca63cf6c02bdeaa33989a0e9331b2",
+      "values": 10
+    },
+    {
+      "bytes": 929540,
+      "endpoint": "fnlttXbrl.xml",
+      "geography": "NO_GEOGRAPHY",
+      "rcept_no": "20261201000350",
+      "reprt_code": "11011",
+      "seconds": 3.5,
+      "segment": "OK",
+      "sha256": "34805e5fbddd016862a38b03615a366a166c8ea3594e34091576bad4070f7645",
+      "values": 8
+    }
+  ],
+  "run_id": "20261202T081419Z",
+  "schema_version": "manifest-1",
+  "source_id": "opendart_xbrl",
+  "started_at_utc": "2026-12-02T08:15:29.890646+00:00",
+  "status": "ok",
+  "target": {
+    "minutes": 25.0,
+    "queued": 4,
+    "remaining": 0
+  },
+  "warnings": []
+}
