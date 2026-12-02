@@ -6712,6 +6712,22 @@
    "geography": "NO_GEOGRAPHY",
    "segment": "OK",
    "values": 8
+  },
+  "20261202000104": {
+   "corp_code": "00149646",
+   "corp_name": "기업은행",
+   "done_at_utc": "2026-12-02T16:52:22.163947+00:00",
+   "geography": "NO_GEOGRAPHY",
+   "segment": "NO_SEGMENT_TABLE",
+   "values": 0
+  },
+  "20261202000415": {
+   "corp_code": "01475609",
+   "corp_name": "디앤디플랫폼리츠",
+   "done_at_utc": "2026-12-02T16:52:24.354477+00:00",
+   "geography": "NO_GEOGRAPHY",
+   "segment": "NO_SEGMENT_TABLE",
+   "values": 0
   }
  },
  "gave_up": {

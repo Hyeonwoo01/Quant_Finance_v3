@@ -1,0 +1,53 @@
+{
+  "code_version": "40ecedad50cf8ba6527cd1d9ec1de6f023c681e8",
+  "contract_id": "opendart_xbrl_v1",
+  "counts": {
+    "added": 1,
+    "reports": 2,
+    "segment_no_segment_table": 2,
+    "unchanged": 1
+  },
+  "errors": [],
+  "finished_at_utc": "2026-12-02T16:52:24.357438+00:00",
+  "permission": {
+    "approval_status": "approved_for_public_display",
+    "attribution_required": true,
+    "license_url": "https://opendart.fss.or.kr/intro/terms.do",
+    "permission_reference": "OpenDART 이용약관(2020-01-21 시행) 2026-11-09 원문 검토 — DATA_SOURCES.md#opendart"
+  },
+  "requests": [
+    {
+      "bytes": 1316095,
+      "endpoint": "fnlttXbrl.xml",
+      "geography": "NO_GEOGRAPHY",
+      "rcept_no": "20261202000104",
+      "reprt_code": "11014",
+      "seconds": 5.1,
+      "segment": "NO_SEGMENT_TABLE",
+      "sha256": "04b13b853f8177ae5a3b2d3a179c1d97c2029061edfb840ac357fb67a0147e7b",
+      "values": 0
+    },
+    {
+      "bytes": 318813,
+      "endpoint": "fnlttXbrl.xml",
+      "geography": "NO_GEOGRAPHY",
+      "rcept_no": "20261202000415",
+      "reprt_code": "11011",
+      "seconds": 2.2,
+      "segment": "NO_SEGMENT_TABLE",
+      "sha256": "f06b6a601316cae67108d4c2af779c58e7924fb463f81747d89a31844ecdedb6",
+      "values": 0
+    }
+  ],
+  "run_id": "20261202T165129Z",
+  "schema_version": "manifest-1",
+  "source_id": "opendart_xbrl",
+  "started_at_utc": "2026-12-02T16:52:17.068494+00:00",
+  "status": "ok",
+  "target": {
+    "minutes": 25.0,
+    "queued": 2,
+    "remaining": 0
+  },
+  "warnings": []
+}
