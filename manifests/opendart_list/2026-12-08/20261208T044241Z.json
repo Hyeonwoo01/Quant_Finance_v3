@@ -1,0 +1,451 @@
+{
+  "code_version": "40ecedad50cf8ba6527cd1d9ec1de6f023c681e8",
+  "contract_id": "opendart_list_v1",
+  "counts": {
+    "added": 6,
+    "rows": 2079,
+    "unchanged": 2073
+  },
+  "errors": [],
+  "finished_at_utc": "2026-12-08T04:43:40.046578+00:00",
+  "permission": {
+    "approval_status": "approved_for_redistribution",
+    "attribution_required": true,
+    "license_url": "https://opendart.fss.or.kr/intro/terms.do",
+    "permission_reference": "OpenDART 이용약관(2020-01-21 시행) 2026-11-09 원문 검토 — DATA_SOURCES.md#opendart"
+  },
+  "requests": [
+    {
+      "attempts": 1,
+      "endpoint": "list.json",
+      "http_status": 200,
+      "page_no": 1,
+      "params": {
+        "bgn_de": "20261201",
+        "corp_cls": "Y",
+        "crtfc_key": "***",
+        "end_de": "20261207",
+        "page_count": "100",
+        "page_no": "1",
+        "sort": "date",
+        "sort_mth": "asc"
+      },
+      "rows": 100,
+      "sha256": "60dbb9533e289f905092634c10e3846ae37aebe58e6b524f3ff2ac317a39a29a",
+      "status": "000"
+    },
+    {
+      "attempts": 1,
+      "endpoint": "list.json",
+      "http_status": 200,
+      "page_no": 2,
+      "params": {
+        "bgn_de": "20261201",
+        "corp_cls": "Y",
+        "crtfc_key": "***",
+        "end_de": "20261207",
+        "page_count": "100",
+        "page_no": "2",
+        "sort": "date",
+        "sort_mth": "asc"
+      },
+      "rows": 100,
+      "sha256": "88d8bdede7e075514cdfd284ab0d1c2f5fd36a6e5287717247012df5388a4755",
+      "status": "000"
+    },
+    {
+      "attempts": 1,
+      "endpoint": "list.json",
+      "http_status": 200,
+      "page_no": 3,
+      "params": {
+        "bgn_de": "20261201",
+        "corp_cls": "Y",
+        "crtfc_key": "***",
+        "end_de": "20261207",
+        "page_count": "100",
+        "page_no": "3",
+        "sort": "date",
+        "sort_mth": "asc"
+      },
+      "rows": 100,
+      "sha256": "f2015e92686756312751c84e6ebac23b9fd7035b8a76f96abe592dd062df39e4",
+      "status": "000"
+    },
+    {
+      "attempts": 1,
+      "endpoint": "list.json",
+      "http_status": 200,
+      "page_no": 4,
+      "params": {
+        "bgn_de": "20261201",
+        "corp_cls": "Y",
+        "crtfc_key": "***",
+        "end_de": "20261207",
+        "page_count": "100",
+        "page_no": "4",
+        "sort": "date",
+        "sort_mth": "asc"
+      },
+      "rows": 100,
+      "sha256": "304fcf6f13daa7f985cd0b3158e4758de0fe8b7a165f84b3c2b8453b2e4062dd",
+      "status": "000"
+    },
+    {
+      "attempts": 1,
+      "endpoint": "list.json",
+      "http_status": 200,
+      "page_no": 5,
+      "params": {
+        "bgn_de": "20261201",
+        "corp_cls": "Y",
+        "crtfc_key": "***",
+        "end_de": "20261207",
+        "page_count": "100",
+        "page_no": "5",
+        "sort": "date",
+        "sort_mth": "asc"
+      },
+      "rows": 100,
+      "sha256": "089e989780a0ddb097ee54241cd622941ac3f8b3cb860d125adaa37a6a6d48d5",
+      "status": "000"
+    },
+    {
+      "attempts": 1,
+      "endpoint": "list.json",
+      "http_status": 200,
+      "page_no": 6,
+      "params": {
+        "bgn_de": "20261201",
+        "corp_cls": "Y",
+        "crtfc_key": "***",
+        "end_de": "20261207",
+        "page_count": "100",
+        "page_no": "6",
+        "sort": "date",
+        "sort_mth": "asc"
+      },
+      "rows": 100,
+      "sha256": "bfd20e791044018d9b72de268e66a9d2a52a6615c428d7f34c6b48d57d2bcb02",
+      "status": "000"
+    },
+    {
+      "attempts": 1,
+      "endpoint": "list.json",
+      "http_status": 200,
+      "page_no": 7,
+      "params": {
+        "bgn_de": "20261201",
+        "corp_cls": "Y",
+        "crtfc_key": "***",
+        "end_de": "20261207",
+        "page_count": "100",
+        "page_no": "7",
+        "sort": "date",
+        "sort_mth": "asc"
+      },
+      "rows": 100,
+      "sha256": "1a7e6dfb836cc6dad310b52598c93dd84f366df79522b6a238169f497441eb73",
+      "status": "000"
+    },
+    {
+      "attempts": 1,
+      "endpoint": "list.json",
+      "http_status": 200,
+      "page_no": 8,
+      "params": {
+        "bgn_de": "20261201",
+        "corp_cls": "Y",
+        "crtfc_key": "***",
+        "end_de": "20261207",
+        "page_count": "100",
+        "page_no": "8",
+        "sort": "date",
+        "sort_mth": "asc"
+      },
+      "rows": 100,
+      "sha256": "2ee631857cd9ab6fc6d28f98faa6ad08fb1a3e15fb0c13042f03db4eae6723e5",
+      "status": "000"
+    },
+    {
+      "attempts": 1,
+      "endpoint": "list.json",
+      "http_status": 200,
+      "page_no": 9,
+      "params": {
+        "bgn_de": "20261201",
+        "corp_cls": "Y",
+        "crtfc_key": "***",
+        "end_de": "20261207",
+        "page_count": "100",
+        "page_no": "9",
+        "sort": "date",
+        "sort_mth": "asc"
+      },
+      "rows": 100,
+      "sha256": "7998ce4899c01953fe87095d4c367ae30e0c698094bf3c838574b4191c586de8",
+      "status": "000"
+    },
+    {
+      "attempts": 1,
+      "endpoint": "list.json",
+      "http_status": 200,
+      "page_no": 10,
+      "params": {
+        "bgn_de": "20261201",
+        "corp_cls": "Y",
+        "crtfc_key": "***",
+        "end_de": "20261207",
+        "page_count": "100",
+        "page_no": "10",
+        "sort": "date",
+        "sort_mth": "asc"
+      },
+      "rows": 42,
+      "sha256": "204653f7602cf1caa1008b7d8a365b0993b54a47aac5a5007c14ae681d442718",
+      "status": "000"
+    },
+    {
+      "attempts": 1,
+      "endpoint": "list.json",
+      "http_status": 200,
+      "page_no": 1,
+      "params": {
+        "bgn_de": "20261201",
+        "corp_cls": "K",
+        "crtfc_key": "***",
+        "end_de": "20261207",
+        "page_count": "100",
+        "page_no": "1",
+        "sort": "date",
+        "sort_mth": "asc"
+      },
+      "rows": 100,
+      "sha256": "8713b256d8ff565f2f50dff60ce9350b094253bdd971f6f6af68f9a1b6edf3c6",
+      "status": "000"
+    },
+    {
+      "attempts": 1,
+      "endpoint": "list.json",
+      "http_status": 200,
+      "page_no": 2,
+      "params": {
+        "bgn_de": "20261201",
+        "corp_cls": "K",
+        "crtfc_key": "***",
+        "end_de": "20261207",
+        "page_count": "100",
+        "page_no": "2",
+        "sort": "date",
+        "sort_mth": "asc"
+      },
+      "rows": 100,
+      "sha256": "12b5d9a8e052e85fbf4a5f109329f4705583d9b64fb78fde2c44415be95a9845",
+      "status": "000"
+    },
+    {
+      "attempts": 1,
+      "endpoint": "list.json",
+      "http_status": 200,
+      "page_no": 3,
+      "params": {
+        "bgn_de": "20261201",
+        "corp_cls": "K",
+        "crtfc_key": "***",
+        "end_de": "20261207",
+        "page_count": "100",
+        "page_no": "3",
+        "sort": "date",
+        "sort_mth": "asc"
+      },
+      "rows": 100,
+      "sha256": "b0545c68b9efca31d466c947ebdd9f4e15589d249772bb5f3642e5a2ffd6696b",
+      "status": "000"
+    },
+    {
+      "attempts": 1,
+      "endpoint": "list.json",
+      "http_status": 200,
+      "page_no": 4,
+      "params": {
+        "bgn_de": "20261201",
+        "corp_cls": "K",
+        "crtfc_key": "***",
+        "end_de": "20261207",
+        "page_count": "100",
+        "page_no": "4",
+        "sort": "date",
+        "sort_mth": "asc"
+      },
+      "rows": 100,
+      "sha256": "d3530584af2f501127475d48733080ba5e9837a7ecb9d3cc42c276df4f1e6fce",
+      "status": "000"
+    },
+    {
+      "attempts": 1,
+      "endpoint": "list.json",
+      "http_status": 200,
+      "page_no": 5,
+      "params": {
+        "bgn_de": "20261201",
+        "corp_cls": "K",
+        "crtfc_key": "***",
+        "end_de": "20261207",
+        "page_count": "100",
+        "page_no": "5",
+        "sort": "date",
+        "sort_mth": "asc"
+      },
+      "rows": 100,
+      "sha256": "ed19014bf921e4afd8f0c083b5fb69a24cdb358ac4296e92f2ad63adf503e9cd",
+      "status": "000"
+    },
+    {
+      "attempts": 1,
+      "endpoint": "list.json",
+      "http_status": 200,
+      "page_no": 6,
+      "params": {
+        "bgn_de": "20261201",
+        "corp_cls": "K",
+        "crtfc_key": "***",
+        "end_de": "20261207",
+        "page_count": "100",
+        "page_no": "6",
+        "sort": "date",
+        "sort_mth": "asc"
+      },
+      "rows": 100,
+      "sha256": "20a042e51f6f25cf87cb7bb084a0838f07bba30d0374ca7870e18246ca39709f",
+      "status": "000"
+    },
+    {
+      "attempts": 1,
+      "endpoint": "list.json",
+      "http_status": 200,
+      "page_no": 7,
+      "params": {
+        "bgn_de": "20261201",
+        "corp_cls": "K",
+        "crtfc_key": "***",
+        "end_de": "20261207",
+        "page_count": "100",
+        "page_no": "7",
+        "sort": "date",
+        "sort_mth": "asc"
+      },
+      "rows": 100,
+      "sha256": "890e3d84693512f463deec07d753a79414b020add6d858ab6bf6bc84879af686",
+      "status": "000"
+    },
+    {
+      "attempts": 1,
+      "endpoint": "list.json",
+      "http_status": 200,
+      "page_no": 8,
+      "params": {
+        "bgn_de": "20261201",
+        "corp_cls": "K",
+        "crtfc_key": "***",
+        "end_de": "20261207",
+        "page_count": "100",
+        "page_no": "8",
+        "sort": "date",
+        "sort_mth": "asc"
+      },
+      "rows": 100,
+      "sha256": "9ff549c99ea6c89bdb6919edaa1b2ca67db99e3ec31836907593cb07e7d017db",
+      "status": "000"
+    },
+    {
+      "attempts": 1,
+      "endpoint": "list.json",
+      "http_status": 200,
+      "page_no": 9,
+      "params": {
+        "bgn_de": "20261201",
+        "corp_cls": "K",
+        "crtfc_key": "***",
+        "end_de": "20261207",
+        "page_count": "100",
+        "page_no": "9",
+        "sort": "date",
+        "sort_mth": "asc"
+      },
+      "rows": 100,
+      "sha256": "55f5297e23063ad5ebb175be4fc7ce44d2d51ba4e01e77b4ca60d9f5378458e4",
+      "status": "000"
+    },
+    {
+      "attempts": 1,
+      "endpoint": "list.json",
+      "http_status": 200,
+      "page_no": 10,
+      "params": {
+        "bgn_de": "20261201",
+        "corp_cls": "K",
+        "crtfc_key": "***",
+        "end_de": "20261207",
+        "page_count": "100",
+        "page_no": "10",
+        "sort": "date",
+        "sort_mth": "asc"
+      },
+      "rows": 100,
+      "sha256": "f2ad02a7668c86f8e3293fe66ae2a551957f8a53ac892ec51fd23e3d7b3fb42e",
+      "status": "000"
+    },
+    {
+      "attempts": 1,
+      "endpoint": "list.json",
+      "http_status": 200,
+      "page_no": 11,
+      "params": {
+        "bgn_de": "20261201",
+        "corp_cls": "K",
+        "crtfc_key": "***",
+        "end_de": "20261207",
+        "page_count": "100",
+        "page_no": "11",
+        "sort": "date",
+        "sort_mth": "asc"
+      },
+      "rows": 100,
+      "sha256": "d13fd33649006ecafb193698a6a605a42fb8a59fe1495630971d19b61a80a1a7",
+      "status": "000"
+    },
+    {
+      "attempts": 1,
+      "endpoint": "list.json",
+      "http_status": 200,
+      "page_no": 12,
+      "params": {
+        "bgn_de": "20261201",
+        "corp_cls": "K",
+        "crtfc_key": "***",
+        "end_de": "20261207",
+        "page_count": "100",
+        "page_no": "12",
+        "sort": "date",
+        "sort_mth": "asc"
+      },
+      "rows": 37,
+      "sha256": "83ef9a16462af5cf916106b673337fde9c8f6e5528a5bccec0a679edfbb1df67",
+      "status": "000"
+    }
+  ],
+  "run_id": "20261208T044241Z",
+  "schema_version": "manifest-1",
+  "source_id": "opendart_list",
+  "started_at_utc": "2026-12-08T04:42:41.440225+00:00",
+  "status": "ok",
+  "target": {
+    "bgn_de": "2026-12-01",
+    "corp_cls": [
+      "Y",
+      "K"
+    ],
+    "end_de": "2026-12-07"
+  },
+  "warnings": []
+}
