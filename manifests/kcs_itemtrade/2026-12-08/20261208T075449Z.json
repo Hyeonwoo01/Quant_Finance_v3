@@ -1,0 +1,137 @@
+{
+  "code_version": "40ecedad50cf8ba6527cd1d9ec1de6f023c681e8",
+  "contract_id": "kcs_itemtrade_v1",
+  "counts": {
+    "added": 0,
+    "series": 8,
+    "unchanged": 208
+  },
+  "errors": [],
+  "finished_at_utc": "2026-12-08T07:54:58.419546+00:00",
+  "permission": {
+    "approval_status": "approved_for_redistribution",
+    "attribution_required": true,
+    "license_url": "https://www.data.go.kr/data/15101609/openapi.do",
+    "permission_reference": "공공데이터포털 데이터셋 15101609 '이용허락범위 제한 없음' (2026-11-09 확인)"
+  },
+  "requests": [
+    {
+      "added": 0,
+      "http_status": 200,
+      "observations": 48,
+      "params": {
+        "endYymm": "202609",
+        "hsSgn": "8542",
+        "serviceKey": "***",
+        "strtYymm": "202510"
+      },
+      "series": "HS8542 전자집적회로 (반도체) 202510~202609",
+      "sha256": "2b7d958c83e798796277bcce5665ffcee17ab068775e585e157f6930331c85e7"
+    },
+    {
+      "added": 0,
+      "http_status": 200,
+      "observations": 4,
+      "params": {
+        "endYymm": "202612",
+        "hsSgn": "8542",
+        "serviceKey": "***",
+        "strtYymm": "202610"
+      },
+      "series": "HS8542 전자집적회로 (반도체) 202610~202612",
+      "sha256": "4a05e62ed1cd1c6d155a25eda4b7159c30113731f4fd4880b98ab7fec21227cd"
+    },
+    {
+      "added": 0,
+      "http_status": 200,
+      "observations": 48,
+      "params": {
+        "endYymm": "202609",
+        "hsSgn": "8901",
+        "serviceKey": "***",
+        "strtYymm": "202510"
+      },
+      "series": "HS8901 여객선·화물선 등 선박 202510~202609",
+      "sha256": "035061d2a5cbf31cbbcf60423f14756241ccc7523189c9aee92ae3ee10f0d383"
+    },
+    {
+      "added": 0,
+      "http_status": 200,
+      "observations": 4,
+      "params": {
+        "endYymm": "202612",
+        "hsSgn": "8901",
+        "serviceKey": "***",
+        "strtYymm": "202610"
+      },
+      "series": "HS8901 여객선·화물선 등 선박 202610~202612",
+      "sha256": "391d030ff68adbbfa9a8e8294d3482b29c62f276ec376a39ae52024e58715381"
+    },
+    {
+      "added": 0,
+      "http_status": 200,
+      "observations": 48,
+      "params": {
+        "endYymm": "202609",
+        "hsSgn": "8703",
+        "serviceKey": "***",
+        "strtYymm": "202510"
+      },
+      "series": "HS8703 승용자동차 202510~202609",
+      "sha256": "90bf37c8c8f39f3f812b0cff26adc730f349e2c890606c1b064f7c466975dede"
+    },
+    {
+      "added": 0,
+      "http_status": 200,
+      "observations": 4,
+      "params": {
+        "endYymm": "202612",
+        "hsSgn": "8703",
+        "serviceKey": "***",
+        "strtYymm": "202610"
+      },
+      "series": "HS8703 승용자동차 202610~202612",
+      "sha256": "75695d580a4fb2cd7148149bdbeafdf9c2891f94abe8cd30721582089bd0eff0"
+    },
+    {
+      "added": 0,
+      "http_status": 200,
+      "observations": 48,
+      "params": {
+        "endYymm": "202609",
+        "hsSgn": "850760",
+        "serviceKey": "***",
+        "strtYymm": "202510"
+      },
+      "series": "HS850760 리튬이온 축전지 202510~202609",
+      "sha256": "507208b9ea7d0da277c252d749b00479300989af83cc5fcf3995ddbf431705b1"
+    },
+    {
+      "added": 0,
+      "http_status": 200,
+      "observations": 4,
+      "params": {
+        "endYymm": "202612",
+        "hsSgn": "850760",
+        "serviceKey": "***",
+        "strtYymm": "202610"
+      },
+      "series": "HS850760 리튬이온 축전지 202610~202612",
+      "sha256": "9dbe41604fb7be5fd4c1442ed0aeeedd758f56bcc865718d0d3851c556eb2fb7"
+    }
+  ],
+  "run_id": "20261208T075449Z",
+  "schema_version": "manifest-1",
+  "source_id": "kcs_itemtrade",
+  "started_at_utc": "2026-12-08T07:54:49.941691+00:00",
+  "status": "ok",
+  "target": {
+    "hs_codes": [
+      "8542",
+      "8901",
+      "8703",
+      "850760"
+    ]
+  },
+  "warnings": []
+}
