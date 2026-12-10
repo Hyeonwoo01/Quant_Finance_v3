@@ -1,0 +1,43 @@
+{
+  "code_version": "40ecedad50cf8ba6527cd1d9ec1de6f023c681e8",
+  "contract_id": "bok_ecos_v1",
+  "counts": {},
+  "errors": [
+    "722Y001/0101000: RequestFailed: https://ecos.bok.or.kr/api/StatisticTableList/***/json/kr/1/10/722Y001 {}: 네트워크 오류 URLError, 5회 시도 후 실패",
+    "817Y002/010200000: RequestFailed: https://ecos.bok.or.kr/api/StatisticTableList/***/json/kr/1/10/817Y002 {}: 네트워크 오류 URLError, 5회 시도 후 실패",
+    "402Y014/*AA: RequestFailed: https://ecos.bok.or.kr/api/StatisticTableList/***/json/kr/1/10/402Y014 {}: 네트워크 오류 URLError, 5회 시도 후 실패",
+    "402Y014/3091AA: RequestFailed: https://ecos.bok.or.kr/api/StatisticTableList/***/json/kr/1/10/402Y014 {}: 네트워크 오류 URLError, 5회 시도 후 실패",
+    "402Y014/31211AA: RequestFailed: https://ecos.bok.or.kr/api/StatisticTableList/***/json/kr/1/10/402Y014 {}: 네트워크 오류 URLError, 5회 시도 후 실패",
+    "402Y014/31013AA: RequestFailed: https://ecos.bok.or.kr/api/StatisticTableList/***/json/kr/1/10/402Y014 {}: 네트워크 오류 URLError, 5회 시도 후 실패",
+    "402Y014/304AA: RequestFailed: https://ecos.bok.or.kr/api/StatisticTableList/***/json/kr/1/10/402Y014 {}: 네트워크 오류 URLError, 5회 시도 후 실패",
+    "402Y014/305AA: RequestFailed: https://ecos.bok.or.kr/api/StatisticTableList/***/json/kr/1/10/402Y014 {}: 네트워크 오류 URLError, 5회 시도 후 실패",
+    "402Y014/307AA: RequestFailed: https://ecos.bok.or.kr/api/StatisticTableList/***/json/kr/1/10/402Y014 {}: 네트워크 오류 URLError, 5회 시도 후 실패"
+  ],
+  "finished_at_utc": "2026-12-10T11:16:15.769229+00:00",
+  "permission": {
+    "approval_status": "approved_for_redistribution",
+    "attribution_required": true,
+    "license_url": "https://ecos.bok.or.kr/api/",
+    "permission_reference": "한국은행 경제통계 Open API 이용약관(2020-11-05 시행) 제5조·제7조, 2026-11-09 원문 확인"
+  },
+  "requests": [],
+  "run_id": "20261210T105222Z",
+  "schema_version": "manifest-1",
+  "source_id": "bok_ecos",
+  "started_at_utc": "2026-12-10T10:52:32.792394+00:00",
+  "status": "failed",
+  "target": {
+    "series": [
+      "722Y001/0101000",
+      "817Y002/010200000",
+      "402Y014/*AA",
+      "402Y014/3091AA",
+      "402Y014/31211AA",
+      "402Y014/31013AA",
+      "402Y014/304AA",
+      "402Y014/305AA",
+      "402Y014/307AA"
+    ]
+  },
+  "warnings": []
+}
