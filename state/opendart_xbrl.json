@@ -6728,6 +6728,30 @@
    "geography": "NO_GEOGRAPHY",
    "segment": "NO_SEGMENT_TABLE",
    "values": 0
+  },
+  "20261209000243": {
+   "corp_code": "00112651",
+   "corp_name": "대창",
+   "done_at_utc": "2026-12-10T01:10:39.838757+00:00",
+   "geography": "NO_GEOGRAPHY",
+   "segment": "OK",
+   "values": 4
+  },
+  "20261209000359": {
+   "corp_code": "00136776",
+   "corp_name": "차AI헬스케어",
+   "done_at_utc": "2026-12-10T01:10:44.264189+00:00",
+   "geography": "NO_GEOGRAPHY",
+   "segment": "NO_SEGMENT_TABLE",
+   "values": 0
+  },
+  "20261209000476": {
+   "corp_code": "01535150",
+   "corp_name": "SK리츠",
+   "done_at_utc": "2026-12-10T01:11:07.599337+00:00",
+   "geography": "NO_GEOGRAPHY",
+   "segment": "NO_SEGMENT_TABLE",
+   "values": 0
   }
  },
  "gave_up": {

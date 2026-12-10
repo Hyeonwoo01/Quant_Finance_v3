@@ -13456,6 +13456,54 @@
    "rcept_dt": "20261202",
    "report_nm": "사업보고서 (2026.09)",
    "reprt_code": "11011"
+  },
+  "20261209000243": {
+   "bsns_year": 2024,
+   "cfs_checked": true,
+   "corp_code": "00112651",
+   "corp_name": "대창",
+   "done_at_utc": "2026-12-10T01:09:38.087303+00:00",
+   "fs_divs": [
+    "OFS",
+    "CFS"
+   ],
+   "kind": "사업보고서",
+   "period_end": "2024-12-31",
+   "rcept_dt": "20261209",
+   "report_nm": "[기재정정]사업보고서 (2024.12)",
+   "reprt_code": "11011"
+  },
+  "20261209000359": {
+   "bsns_year": 2026,
+   "cfs_checked": true,
+   "corp_code": "00136776",
+   "corp_name": "차AI헬스케어",
+   "done_at_utc": "2026-12-10T01:09:45.695034+00:00",
+   "fs_divs": [
+    "OFS",
+    "CFS"
+   ],
+   "kind": "반기보고서",
+   "period_end": "2026-06-30",
+   "rcept_dt": "20261209",
+   "report_nm": "[기재정정]반기보고서 (2026.06)",
+   "reprt_code": "11012"
+  },
+  "20261209000476": {
+   "bsns_year": 2026,
+   "cfs_checked": true,
+   "corp_code": "01535150",
+   "corp_name": "SK리츠",
+   "done_at_utc": "2026-12-10T01:09:52.242409+00:00",
+   "fs_divs": [
+    "OFS",
+    "CFS"
+   ],
+   "kind": "사업보고서",
+   "period_end": "2026-09-30",
+   "rcept_dt": "20261209",
+   "report_nm": "사업보고서 (2026.09)",
+   "reprt_code": "11011"
   }
  },
  "gave_up": {
@@ -13510,11 +13558,11 @@
  },
  "pending": {
   "20261127001524": {
-   "attempts": 34,
+   "attempts": 35,
    "corp_code": "00838500",
    "corp_name": "엘브이엠씨",
    "first_seen_utc": "2026-11-27T19:42:39.115219+00:00",
-   "last_try_utc": "2026-12-09T05:54:00.044949+00:00",
+   "last_try_utc": "2026-12-10T01:09:26.142256+00:00",
    "rcept_dt": "20261127",
    "rcept_no": "20261127001524",
    "report_nm": "분기보고서 (2026.09)",
