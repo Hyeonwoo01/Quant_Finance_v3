@@ -1,0 +1,110 @@
+{
+  "code_version": "40ecedad50cf8ba6527cd1d9ec1de6f023c681e8",
+  "contract_id": "bok_ecos_v1",
+  "counts": {
+    "added": 0,
+    "series": 9,
+    "unchanged": 218
+  },
+  "errors": [],
+  "finished_at_utc": "2026-12-12T08:28:25.852863+00:00",
+  "permission": {
+    "approval_status": "approved_for_redistribution",
+    "attribution_required": true,
+    "license_url": "https://ecos.bok.or.kr/api/",
+    "permission_reference": "한국은행 경제통계 Open API 이용약관(2020-11-05 시행) 제5조·제7조, 2026-11-09 원문 확인"
+  },
+  "requests": [
+    {
+      "added": 0,
+      "http_status": 200,
+      "observations": 24,
+      "params": {},
+      "series": "722Y001/0101000 한국은행 기준금리",
+      "sha256": "5687cfe67d15f76a30dcc1bc66014969f11084bfa8243b4e5c7a5f1d88a183a2"
+    },
+    {
+      "added": 0,
+      "http_status": 200,
+      "observations": 33,
+      "params": {},
+      "series": "817Y002/010200000 국고채 3년 금리",
+      "sha256": "31f37074a4a52c23d5c93731e74ba3079ddaa3a84eaa34a9921d4b9484a0bff4"
+    },
+    {
+      "added": 0,
+      "http_status": 200,
+      "observations": 69,
+      "params": {},
+      "series": "402Y014/*AA 수출물가지수 총지수",
+      "sha256": "f7d594ea308108a8891bea75d8452c84ec1c45c534d39a5e4525418fe4763b7f"
+    },
+    {
+      "added": 0,
+      "http_status": 200,
+      "observations": 69,
+      "params": {},
+      "series": "402Y014/3091AA 수출물가지수 반도체",
+      "sha256": "fda5a6088a790ba2515f0dddc5aeb317f3d46f2272fa9526cc1fa9f399fc85ad"
+    },
+    {
+      "added": 0,
+      "http_status": 200,
+      "observations": 69,
+      "params": {},
+      "series": "402Y014/31211AA 수출물가지수 자동차",
+      "sha256": "dc56b8bf96fc1c76e289f73ef2d3bb50d883a032592bb235b79053cacac0f730"
+    },
+    {
+      "added": 0,
+      "http_status": 200,
+      "observations": 69,
+      "params": {},
+      "series": "402Y014/31013AA 수출물가지수 전지",
+      "sha256": "a7b2999342e24e56a217581692b3e88f5bb82f2ba64d8889fe90c52ae049a2ac"
+    },
+    {
+      "added": 0,
+      "http_status": 200,
+      "observations": 69,
+      "params": {},
+      "series": "402Y014/304AA 수출물가지수 석탄및석유제품",
+      "sha256": "6f8b50b56a894188d192e193d7daf801731003e6da1ddc75e65fc57c8d21d0a3"
+    },
+    {
+      "added": 0,
+      "http_status": 200,
+      "observations": 69,
+      "params": {},
+      "series": "402Y014/305AA 수출물가지수 화학제품",
+      "sha256": "60ff74996131642e2c19d010d322eb7e3cce15a5d542d1c5847301254555df00"
+    },
+    {
+      "added": 0,
+      "http_status": 200,
+      "observations": 69,
+      "params": {},
+      "series": "402Y014/307AA 수출물가지수 1차금속제품",
+      "sha256": "772a9f988048fb1701bc7d636701f7be7e1ae51f8c9c99849ec97c8b6db35d50"
+    }
+  ],
+  "run_id": "20261212T082802Z",
+  "schema_version": "manifest-1",
+  "source_id": "bok_ecos",
+  "started_at_utc": "2026-12-12T08:28:13.437434+00:00",
+  "status": "ok",
+  "target": {
+    "series": [
+      "722Y001/0101000",
+      "817Y002/010200000",
+      "402Y014/*AA",
+      "402Y014/3091AA",
+      "402Y014/31211AA",
+      "402Y014/31013AA",
+      "402Y014/304AA",
+      "402Y014/305AA",
+      "402Y014/307AA"
+    ]
+  },
+  "warnings": []
+}
