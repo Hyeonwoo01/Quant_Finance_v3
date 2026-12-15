@@ -243,6 +243,30 @@ def test_missing_key_skips_source_and_auth_error_stops_it(tmp_path):
     assert res["eia"].status == "failed" and EIA_KEY not in res["eia"].errors[0]
 
 
+def test_failure_after_success_the_same_kst_day_is_not_marked_failed(tmp_path, monkeypatch, capsys):
+    """매일 다시 받는 목적은 그날 앞선 실행이 이미 이뤘으므로, 뒤 실행의 일시적 실패는 수집 실패로 표시하지 않는다.
+    다음 날(KST) 첫 실행까지 실패하면 실패로 표시한다. 다시 받는 동작 자체는 그대로다."""
+    from orchestration import macro_daily
+    fake, clock = Fake(), Clock(datetime(2026, 12, 9, 16, 47, tzinfo=UTC))       # 12/10 01:47 KST
+    assert make_run(tmp_path, fake, clock, keys={"eia": EIA_KEY}).run()["eia"].status == "ok"
+    fake.eia_status = 500
+    monkeypatch.setenv("EIA_API_KEY", EIA_KEY)
+    for k in ("DATA_GO_KR_KEY", "ECOS_API_KEY"):
+        monkeypatch.delenv(k, raising=False)
+
+    def main_at(t):
+        clock.t = t
+        monkeypatch.setattr(macro_daily, "MacroRun",
+                            lambda data_dir, keys: make_run(tmp_path, fake, clock, keys={"eia": EIA_KEY}))
+        return macro_daily.main(["--data-dir", str(tmp_path)])
+
+    n = len(fake.calls)
+    assert main_at(datetime(2026, 12, 10, 10, 51, tzinfo=UTC)) == 0           # 12/10 19:51 KST, 같은 날 뒤 실행
+    assert "이미 성공" in capsys.readouterr().out
+    assert len(fake.calls) > n                                                # 건너뛰지 않고 다시 부른다
+    assert main_at(datetime(2026, 12, 10, 16, 47, tzinfo=UTC)) == 1           # 12/11 01:47 KST, 다음 날
+
+
 def test_check_mode_reports_each_source(tmp_path):
     fake, clock = Fake(), Clock(datetime(2026, 11, 9, 22, 47, tzinfo=UTC))
     lines = make_run(tmp_path, fake, clock, keys={"ecos": ECOS_KEY, "eia": EIA_KEY}).check()

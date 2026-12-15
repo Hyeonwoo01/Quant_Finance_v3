@@ -205,6 +205,23 @@ class MacroRun:
         m.write(self.data_dir)
         return m
 
+    def ok_earlier_today(self, m: BatchManifest) -> Optional[str]:
+        """같은 공급원이 같은 날(KST) 앞선 실행에서 성공했으면 그 run_id. 매일 다시 받는 목적(그날의 값·정정 관측)은
+        이미 이뤘으므로, 뒤 실행의 일시적 실패(공급자 서버 장애 등)를 수집 실패로 표시하지 않는 데 쓴다."""
+        day = m.started_at_utc.astimezone(KST).date()
+        root = self.data_dir / "manifests" / m.source_id
+        for d in (day - timedelta(days=1), day):                  # KST 하루는 UTC 날짜 두 개에 걸친다
+            for f in sorted((root / f"{d:%Y-%m-%d}").glob("*.json")):
+                try:
+                    prev = json.loads(f.read_text(encoding="utf-8"))
+                    started = datetime.fromisoformat(prev["started_at_utc"])
+                except (OSError, ValueError, KeyError):
+                    continue
+                if (prev.get("run_id") != m.run_id and prev.get("status") == "ok" and started < m.started_at_utc
+                        and started.astimezone(KST).date() == day):
+                    return prev["run_id"]
+        return None
+
     def run(self) -> dict:
         run_id = f"{self.now():%Y%m%dT%H%M%SZ}"
         out = {}
@@ -315,7 +332,12 @@ def main(argv=None) -> int:
             print(f"  경고: {w}")
         for e in m.errors[:10]:
             print(f"  오류: {e}")
-        failed |= m.status == "failed"
+        if m.status == "failed":
+            earlier = run.ok_earlier_today(m)
+            if earlier:
+                print(f"  오늘(KST) 앞선 실행 {earlier}에서 이미 성공 — 이번 실패는 수집 실패로 표시하지 않음")
+            else:
+                failed = True
     print(f"호출 {run.budget.used}회")
     return 1 if failed else 0
 
