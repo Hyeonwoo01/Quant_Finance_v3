@@ -6776,6 +6776,38 @@
    "geography": "NO_GEOGRAPHY",
    "segment": "NO_SEGMENT_TABLE",
    "values": 0
+  },
+  "20261215000156": {
+   "corp_code": "01576102",
+   "corp_name": "미래에셋글로벌리츠",
+   "done_at_utc": "2026-12-15T15:34:42.454022+00:00",
+   "geography": "NO_GEOGRAPHY",
+   "segment": "NO_SEGMENT_TABLE",
+   "values": 0
+  },
+  "20261215000390": {
+   "corp_code": "01622720",
+   "corp_name": "KB스타리츠",
+   "done_at_utc": "2026-12-15T15:35:03.808273+00:00",
+   "geography": "OK",
+   "segment": "NO_SEGMENT_TABLE",
+   "values": 2
+  },
+  "20261215000482": {
+   "corp_code": "00296290",
+   "corp_name": "키움증권",
+   "done_at_utc": "2026-12-15T15:36:37.339043+00:00",
+   "geography": "NO_GEOGRAPHY",
+   "segment": "OK",
+   "values": 10
+  },
+  "20261215000484": {
+   "corp_code": "00296290",
+   "corp_name": "키움증권",
+   "done_at_utc": "2026-12-15T15:37:42.257213+00:00",
+   "geography": "NO_GEOGRAPHY",
+   "segment": "OK",
+   "values": 10
   }
  },
  "gave_up": {

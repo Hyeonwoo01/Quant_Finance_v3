@@ -1,0 +1,195 @@
+{
+  "code_version": "4c63889c133c8404e2bf720122765abdb787553a",
+  "contract_id": "opendart_fnltt_v1",
+  "counts": {
+    "added": 993,
+    "older_than_stored": 0,
+    "parse_errors": 0,
+    "reports": 4,
+    "unchanged": 0
+  },
+  "errors": [],
+  "finished_at_utc": "2026-12-15T15:34:38.018914+00:00",
+  "permission": {
+    "approval_status": "approved_for_redistribution",
+    "attribution_required": true,
+    "license_url": "https://opendart.fss.or.kr/intro/terms.do",
+    "permission_reference": "OpenDART 이용약관(2020-01-21 시행) 2026-11-09 원문 검토 — DATA_SOURCES.md#opendart"
+  },
+  "requests": [
+    {
+      "attempts": 1,
+      "endpoint": "fnlttSinglAcntAll.json",
+      "http_status": 200,
+      "matched": true,
+      "params": {
+        "bsns_year": "2026",
+        "corp_code": "01576102",
+        "crtfc_key": "***",
+        "fs_div": "OFS",
+        "reprt_code": "11011"
+      },
+      "rcept_no": "20261215000156",
+      "returned_rcept_no": [
+        "20261215000156"
+      ],
+      "rows": 67,
+      "sha256": "080db12ca0a0b038780f357b5d9cfcf4f7b6dea851d7941c7a7111ed2abb7458",
+      "status": "000"
+    },
+    {
+      "attempts": 1,
+      "endpoint": "fnlttSinglAcntAll.json",
+      "http_status": 200,
+      "matched": true,
+      "params": {
+        "bsns_year": "2026",
+        "corp_code": "01576102",
+        "crtfc_key": "***",
+        "fs_div": "CFS",
+        "reprt_code": "11011"
+      },
+      "rcept_no": "20261215000156",
+      "returned_rcept_no": [
+        "20261215000156"
+      ],
+      "rows": 110,
+      "sha256": "69531f352e86e87edf127fe1c0713056a314c2c562016cb025cc02e24d104028",
+      "status": "000"
+    },
+    {
+      "attempts": 1,
+      "endpoint": "fnlttSinglAcntAll.json",
+      "http_status": 200,
+      "matched": true,
+      "params": {
+        "bsns_year": "2026",
+        "corp_code": "01622720",
+        "crtfc_key": "***",
+        "fs_div": "OFS",
+        "reprt_code": "11012"
+      },
+      "rcept_no": "20261215000390",
+      "returned_rcept_no": [
+        "20261215000390"
+      ],
+      "rows": 79,
+      "sha256": "d3c625012f575ffe7ba767cd047da525f2f056e3d025f8f2258b80b0e20ba78a",
+      "status": "000"
+    },
+    {
+      "attempts": 1,
+      "endpoint": "fnlttSinglAcntAll.json",
+      "http_status": 200,
+      "matched": true,
+      "params": {
+        "bsns_year": "2026",
+        "corp_code": "01622720",
+        "crtfc_key": "***",
+        "fs_div": "CFS",
+        "reprt_code": "11012"
+      },
+      "rcept_no": "20261215000390",
+      "returned_rcept_no": [
+        "20261215000390"
+      ],
+      "rows": 143,
+      "sha256": "5c6515451720afe92f539f79df32ffecc3acef1709550c4e22f12f3d89d40648",
+      "status": "000"
+    },
+    {
+      "attempts": 1,
+      "endpoint": "fnlttSinglAcntAll.json",
+      "http_status": 200,
+      "matched": true,
+      "params": {
+        "bsns_year": "2025",
+        "corp_code": "00296290",
+        "crtfc_key": "***",
+        "fs_div": "OFS",
+        "reprt_code": "11011"
+      },
+      "rcept_no": "20261215000482",
+      "returned_rcept_no": [
+        "20261215000482"
+      ],
+      "rows": 234,
+      "sha256": "831336ee202978fc1e91fbfa00b2e3968e6e4081febc64c37e53ee2d87398f31",
+      "status": "000"
+    },
+    {
+      "attempts": 1,
+      "endpoint": "fnlttSinglAcntAll.json",
+      "http_status": 200,
+      "matched": true,
+      "params": {
+        "bsns_year": "2025",
+        "corp_code": "00296290",
+        "crtfc_key": "***",
+        "fs_div": "CFS",
+        "reprt_code": "11011"
+      },
+      "rcept_no": "20261215000482",
+      "returned_rcept_no": [
+        "20261215000482"
+      ],
+      "rows": 319,
+      "sha256": "afdda482b2350a4cf6cfda624d6786fc50f7f33e52b6e70f4c39400636cda3d3",
+      "status": "000"
+    },
+    {
+      "attempts": 1,
+      "endpoint": "fnlttSinglAcntAll.json",
+      "http_status": 200,
+      "matched": true,
+      "params": {
+        "bsns_year": "2026",
+        "corp_code": "00296290",
+        "crtfc_key": "***",
+        "fs_div": "OFS",
+        "reprt_code": "11012"
+      },
+      "rcept_no": "20261215000484",
+      "returned_rcept_no": [
+        "20261215000484"
+      ],
+      "rows": 227,
+      "sha256": "06a0d2d15c00b5ee671c65466d9eb1479855190d9e3b8af3f7824fc3fc8e132c",
+      "status": "000"
+    },
+    {
+      "attempts": 1,
+      "endpoint": "fnlttSinglAcntAll.json",
+      "http_status": 200,
+      "matched": true,
+      "params": {
+        "bsns_year": "2026",
+        "corp_code": "00296290",
+        "crtfc_key": "***",
+        "fs_div": "CFS",
+        "reprt_code": "11012"
+      },
+      "rcept_no": "20261215000484",
+      "returned_rcept_no": [
+        "20261215000484"
+      ],
+      "rows": 309,
+      "sha256": "c30b629998f9422a7a7188b8659995f74117aa35acb23620e186f236d2215fd3",
+      "status": "000"
+    }
+  ],
+  "run_id": "20261215T153201Z",
+  "schema_version": "manifest-1",
+  "source_id": "opendart_fnltt",
+  "started_at_utc": "2026-12-15T15:33:45.813524+00:00",
+  "status": "ok",
+  "target": {
+    "corp_cls": [
+      "Y"
+    ],
+    "newly_queued": 4,
+    "pending_after": 0,
+    "pending_before": 4
+  },
+  "warnings": []
+}
