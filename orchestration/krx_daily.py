@@ -71,7 +71,8 @@ def last_published(now_utc: datetime) -> date:
 
 def publication_report(lines: list) -> dict:
     """공개 관측 기록(state/krx_publication_log.jsonl의 행들) → 기준일마다 '아직 없음'이 관측된 가장 늦은 시각과
-    '있음'이 관측된 가장 이른 시각 (그날 장 마감 15:30 KST부터 몇 시간 뒤인지). 공개 시각은 그 사이에 있다."""
+    '있음'이 관측된 가장 이른 시각 (그날 장 마감 15:30 KST부터 몇 시간 뒤인지). 공개 시각은 그 사이에 있다.
+    호출이 실패한 관측(건수 대신 '실패(403)' 등)은 자료가 있는지 알 수 없으므로 없음으로 세지 않고 따로 센다."""
     import pandas as pd
     by_day: dict = {}
     for ln in lines:
@@ -79,9 +80,11 @@ def publication_report(lines: list) -> dict:
         d = date.fromisoformat(r["bas_dd"])
         close = datetime.combine(d, datetime.min.time().replace(hour=15, minute=30), tzinfo=KST)
         h = (datetime.fromisoformat(r["checked_at_utc"]) - close).total_seconds() / 3600
-        b = by_day.setdefault(d, {"last_missing_h": None, "first_seen_h": None, "checks": 0})
+        b = by_day.setdefault(d, {"last_missing_h": None, "first_seen_h": None, "checks": 0, "failed": 0})
         b["checks"] += 1
-        if r.get("available"):
+        if any(not isinstance(v, int) for v in (r.get("rows") or {}).values()):
+            b["failed"] += 1
+        elif r.get("available"):
             b["first_seen_h"] = h if b["first_seen_h"] is None else min(b["first_seen_h"], h)
         else:
             b["last_missing_h"] = h if b["last_missing_h"] is None else max(b["last_missing_h"], h)
@@ -94,6 +97,7 @@ def publication_report(lines: list) -> dict:
             "first_seen_h_min": min(seen) if seen else None,
             "last_missing_h_max": max(missing) if missing else None,  # 이만큼 지나도 없던 날이 있었다
             "contradictions": contradictions,                         # 있음 뒤에 다시 없음 (공급자 쪽 일시 오류 등)
+            "failed": sum(v["failed"] for v in by_day.values()),     # 호출 실패로 판정하지 못한 관측
             "by_day": {str(k): v for k, v in sorted(by_day.items())}}
 
 
@@ -455,13 +459,16 @@ def main(argv=None) -> int:
                 p = Path(args.data_dir) / PUBLICATION_LOG
                 lines = p.read_text(encoding="utf-8").splitlines() if p.exists() else []
                 rep = publication_report([x for x in lines if x.strip()])
-                print(f"공개 관측 {sum(v['checks'] for v in rep['by_day'].values())}회, 기준일 {rep['days']}일 "
+                print(f"공개 관측 {sum(v['checks'] for v in rep['by_day'].values())}회 (호출 실패로 판정 못 함 "
+                      f"{rep['failed']}회), 기준일 {rep['days']}일 "
                       f"(있음이 관측된 날 {rep['days_seen']}일, 있음 뒤 다시 없음 {rep['contradictions']}일)")
                 fmt = lambda h: "—" if h is None else f"장 마감 {h:+.1f}시간"
                 print(f"  있음 첫 관측: 가장 이른 날 {fmt(rep['first_seen_h_min'])}, 가장 늦은 날 {fmt(rep['first_seen_h_max'])}")
                 print(f"  없음 마지막 관측: 가장 늦은 {fmt(rep['last_missing_h_max'])}")
                 for d, v in rep["by_day"].items():
-                    print(f"  {d}: 없음 마지막 {fmt(v['last_missing_h'])} / 있음 처음 {fmt(v['first_seen_h'])} ({v['checks']}회)")
+                    failed = f", 실패 {v['failed']}회" if v["failed"] else ""
+                    print(f"  {d}: 없음 마지막 {fmt(v['last_missing_h'])} / 있음 처음 {fmt(v['first_seen_h'])} "
+                          f"({v['checks']}회{failed})")
                 return 0
             if args.observe_publication:
                 day = last_closed_session(now)

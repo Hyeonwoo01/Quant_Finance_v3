@@ -103,6 +103,20 @@ def test_panel_adjusts_for_split_and_respects_as_of(private_dir):
         load_price_panel(private_dir, D1, D2, today=date(2027, 10, 26))     # 이용기간이 지남
 
 
+def test_publication_report_does_not_count_failed_calls_as_missing():
+    """호출이 실패한 관측(예: 403)은 자료가 없다는 증거가 아니다. 없음으로 세면 '이만큼 지나도 없었다'가 부풀려진다."""
+    import json as _json
+    from orchestration.krx_daily import publication_report
+    obs = (("2026-12-11T23:00:00+00:00", {"KOSPI": 0, "KOSDAQ": 0}, False),                 # 다음 날 08:00 KST, 없음
+           ("2026-12-12T06:10:00+00:00", {"KOSPI": "실패(403)", "KOSDAQ": "실패(403)"}, False),  # +23.7시간, 호출 실패
+           ("2026-12-12T07:00:00+00:00", {"KOSPI": 936, "KOSDAQ": "실패(403)"}, False))       # 한 시장만 실패
+    r = publication_report([_json.dumps({"bas_dd": "2026-12-11", "checked_at_utc": t, "rows": rows, "available": a})
+                            for t, rows, a in obs])
+    day = r["by_day"]["2026-12-11"]
+    assert day["checks"] == 3 and day["failed"] == 2 and r["failed"] == 2
+    assert abs(day["last_missing_h"] - 16.5) < 0.01 and day["first_seen_h"] is None
+
+
 def test_observe_publication_logs_without_storing(private_dir):
     clock = Clock(datetime(2026, 11, 10, 9, 5, tzinfo=UTC))              # 18:05 KST
     assert last_closed_session(clock()) == D2
