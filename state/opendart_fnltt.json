@@ -13536,6 +13536,22 @@
    "rcept_dt": "20261211",
    "report_nm": "[기재정정]사업보고서 (2025.12)",
    "reprt_code": "11011"
+  },
+  "20261214000347": {
+   "bsns_year": 2026,
+   "cfs_checked": true,
+   "corp_code": "00168401",
+   "corp_name": "금비",
+   "done_at_utc": "2026-12-15T08:01:05.808701+00:00",
+   "fs_divs": [
+    "OFS",
+    "CFS"
+   ],
+   "kind": "사업보고서",
+   "period_end": "2026-09-30",
+   "rcept_dt": "20261214",
+   "report_nm": "사업보고서 (2026.09)",
+   "reprt_code": "11011"
   }
  },
  "gave_up": {
