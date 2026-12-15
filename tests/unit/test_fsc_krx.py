@@ -189,6 +189,22 @@ def test_run_stores_only_in_private_store_and_is_idempotent(private_dir):
     assert store.query_as_of(datetime(2026, 11, 12, tzinfo=UTC), Purpose.ML_TRAINING).empty   # 학습 목적으로는 안 나온다
 
 
+def test_scheduled_collect_does_not_call_days_already_stored(private_dir, monkeypatch, capsys):
+    """예약 수집(--start·--redo 없음)은 이미 받은 날을 부르지 않는다. 공급자가 느린 날 이미 받은 날을 다시 부르다
+    실패해 수집 실패로 표시되던 일을 막는다. 아직 안 받은 날만 부른다."""
+    from orchestration import krx_daily
+    fake, clock = Fake(), Clock(NOW)
+    KrxRun(client(fake, clock), private_dir, now=clock, version="test").run([date(2026, 11, 6)])
+    fake.calls.clear()
+    monkeypatch.setenv("DATA_GO_KR_KEY", KEY)
+    monkeypatch.setattr(krx_daily, "FscClient", lambda key, budget: client(fake, clock))
+    monkeypatch.setattr(krx_daily, "published_sessions", lambda now, n: [date(2026, 11, 6), date(2026, 11, 9)])
+    assert krx_daily.main(["--source", "fsc", "--data-dir", str(private_dir)]) == 0
+    assert [c[1]["basDt"] for c in fake.calls] == ["20261109"]
+    out = capsys.readouterr().out
+    assert "'skipped_existing': 1" in out and "'added': 2" in out
+
+
 def test_public_store_gets_nothing_not_even_a_call(tmp_path):
     """표식이 없는 저장소(공개 data 브랜치)를 가리키면 한 번도 호출하지 않고, 파일도 수집 기록도 남기지 않는다."""
     fake, clock = Fake(), Clock(NOW)

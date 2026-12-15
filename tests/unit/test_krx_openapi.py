@@ -57,9 +57,9 @@ class Clock:
         return self.t
 
 
-def kclient(fake, clock, key=KEY):
+def kclient(fake, clock, key=KEY, markets=None):
     return KrxOpenApiClient(key, budget=CallBudget(50), rate=TokenBucket(1e9), transport=fake, sleep=lambda s: None,
-                            now=clock, max_retries=0)
+                            now=clock, max_retries=0, markets=markets)
 
 
 @pytest.fixture
@@ -114,6 +114,20 @@ def test_run_stores_records_and_detects_schema_change(private_dir):
     m2 = KrxRun(krx_source(kclient(fake, clock)), private_dir, now=clock, version="t").run([date(2026, 11, 10)])
     assert m2.status == "failed" and "필수 필드 없음" in m2.errors[0]
     assert not list((private_dir / "pit_versions" / SERIES_KRX_PRICE).glob("2026-11-10.*"))
+
+
+def test_day_with_some_markets_missing_is_not_stored(private_dir):
+    """한 시장만 나온 날을 저장하면 다음 실행이 그날을 이미 받은 날로 건너뛰어 나머지 시장이 영영 빠진다."""
+    fake, clock = FakeKrx(), Clock(NOW)
+    fake.data[("ksq_bydd_trd", "20261109")] = []
+    m = KrxRun(krx_source(kclient(fake, clock)), private_dir, now=clock, version="t").run([date(2026, 11, 9)],
+                                                                                       skip_existing=True)
+    assert m.status == "ok" and m.counts["not_yet"] == 1 and "일부 시장만" in m.warnings[0]
+    assert not list((private_dir / "pit_versions").rglob("2026-11-09.*"))
+    fake.data[("ksq_bydd_trd", "20261109")] = [krx_row("247540", "에코프로비엠", 150000, market="KOSDAQ")]
+    m2 = KrxRun(krx_source(kclient(fake, clock)), private_dir, now=clock, version="t").run([date(2026, 11, 9)],
+                                                                                        skip_existing=True)
+    assert m2.counts["added"] == 2 and "skipped_existing" not in m2.counts
 
 
 def test_public_store_gets_nothing(tmp_path):

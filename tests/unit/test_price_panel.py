@@ -31,6 +31,9 @@ def split_fake():
     return f
 
 
+KOSPI_ONLY = ("KOSPI",)       # 코스닥 자료가 없는 가짜라, 수집은 코스피만 받도록 설정한다 (KRX_MARKETS=KOSPI와 같음)
+
+
 def test_base_records_are_close_minus_change():
     rows = [krx_row("005930", "삼성전자", 10500, day="20261110", CMPPREVDD_PRC="500"),
             krx_row("000660", "SK하이닉스", 100, day="20261110", CMPPREVDD_PRC="-"),       # 전일대비 없음
@@ -43,7 +46,7 @@ def test_base_records_are_close_minus_change():
 
 def test_collect_also_stores_base_series(private_dir):
     clock = Clock(NOW)
-    m = KrxRun(krx_source(kclient(split_fake(), clock)), private_dir, now=clock, version="t").run([D1, D2])
+    m = KrxRun(krx_source(kclient(split_fake(), clock, markets=KOSPI_ONLY)), private_dir, now=clock, version="t").run([D1, D2])
     assert m.status == "ok" and m.counts["krx_openapi_base_added"] == 4
     recs = read_parquet(private_dir / "pit_versions" / SERIES_KRX_BASE / "2026-11-10.parquet")
     assert {r.entity_id: json.loads(r.value)["base"] for r in recs} == {"KRX:005930": 10000, "KRX:000660": 200000}
@@ -51,7 +54,7 @@ def test_collect_also_stores_base_series(private_dir):
 
 def test_derive_from_raw_rebuilds_base_for_old_days(private_dir):
     clock = Clock(NOW)
-    old = krx_source(kclient(split_fake(), clock))
+    old = krx_source(kclient(split_fake(), clock, markets=KOSPI_ONLY))
     no_extra = PriceSource(**{**old.__dict__, "extra": ()})               # 기준가를 저장하지 않던 시절의 수집
     KrxRun(no_extra, private_dir, now=clock, version="t").run([D1, D2])
     assert not (private_dir / "pit_versions" / SERIES_KRX_BASE).exists()
@@ -66,7 +69,7 @@ def test_derive_from_raw_rebuilds_base_for_old_days(private_dir):
 
 def test_backtest_available_at_only_for_original_market_data(private_dir):
     clock = Clock(datetime(2026, 11, 15, 9, 0, tzinfo=UTC))              # 과거 채우기처럼 늦게 받음
-    KrxRun(krx_source(kclient(split_fake(), clock)), private_dir, now=clock, version="t").run([D1])
+    KrxRun(krx_source(kclient(split_fake(), clock, markets=KOSPI_ONLY)), private_dir, now=clock, version="t").run([D1])
     rec = read_parquet(private_dir / "pit_versions" / SERIES_KRX_PRICE / "2026-11-09.parquet")[0]
     assert rec.available_at_utc == datetime(2026, 11, 15, 23, 30, tzinfo=UTC)       # 받은 뒤 첫 08:30 (월요일)
     assert backtest_available_at(rec) == datetime(2026, 11, 10, 23, 30, tzinfo=UTC) # 다음 세션 13:00 뒤 첫 08:30
@@ -76,7 +79,7 @@ def test_backtest_available_at_only_for_original_market_data(private_dir):
 
 def test_panel_adjusts_for_split_and_respects_as_of(private_dir):
     clock = Clock(datetime(2026, 11, 15, 9, 0, tzinfo=UTC))
-    KrxRun(krx_source(kclient(split_fake(), clock)), private_dir, now=clock, version="t").run([D1, D2])
+    KrxRun(krx_source(kclient(split_fake(), clock, markets=KOSPI_ONLY)), private_dir, now=clock, version="t").run([D1, D2])
     with pytest.raises(PermissionDenied, match="이용기간"):
         load_price_panel(private_dir, D1, D2, today=date(2026, 11, 15))     # 이용기간 기록 없음
     record_license(private_dir, date(2027, 10, 25), NOW)

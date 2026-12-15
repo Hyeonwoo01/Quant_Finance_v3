@@ -7,8 +7,8 @@
 - 계약상 제3자 제공·재배포가 금지된 데이터다. --data-dir이 비공개 저장소(PRIVATE_STORE 표식)가 아니면 저장 단계가
   PermissionDenied로 멈추고 아무것도 쓰지 않는다 (storage/visibility.py).
 - 이 코드는 공개 저장소의 Actions에서 돌고 그 로그는 공개다. 시세 값은 출력하지 않는다 (건수·필드 이름만).
-- 기준일(T)의 값은 다음 영업일 13:00 KST 이후에 온다. 매일 최근 며칠을 다시 훑어 늦게 온 날과 바뀐 값을 받는다.
-  아직 안 온 날은 경고만 남기고 다음 실행이 다시 묻는다.
+- 기준일(T)의 값은 다음 영업일 13:00 KST 이후에 온다. 매일 최근 며칠을 훑어 아직 받지 않은 날만 받는다
+  (이미 받은 날은 부르지 않는다. 고쳐 받을 날은 --redo). 아직 안 온 날은 경고만 남기고 다음 실행이 다시 묻는다.
 
 사용: python -m orchestration.krx_daily --data-dir private_data [--lookback-sessions 5]
       python -m orchestration.krx_daily --data-dir private_data --start 2024-01-02 --end 2024-12-30   (과거 채우기)
@@ -175,6 +175,11 @@ class KrxRun:
             return
         if unexpected:
             m.warnings.append(f"{day}: 새 필드 {list(unexpected)}")
+        if not all(p.rows for p in pages):
+            # 일부 시장만 나왔다. 저장하면 예약 수집이 그날을 '이미 받은 날'로 건너뛰어 나머지 시장이 영영 빠진다
+            m.count("not_yet")
+            m.warnings.append(f"{day}: 일부 시장만 자료 있음 — 저장하지 않고 다음 실행에서 다시 물음")
+            return
         store = self.pit.load(parts=[(sid, f"{day:%Y-%m-%d}") for sid in (src.series_id, *(x for x, _ in src.extra))])
         for p in pages:                               # 페이지마다 그 페이지의 원본 해시로 레코드를 만든다
             ref = self.raw.put(contract_id=src.contract.contract_id, source_id=src.contract.source_id,
@@ -477,7 +482,10 @@ def main(argv=None) -> int:
             days = sessions_between(date.fromisoformat(args.start), end)[:MAX_DAYS]
             skip = True
         else:
-            days, skip = published_sessions(now, args.lookback_sessions), False
+            # 이미 받은 날은 다시 부르지 않는다. 시장 확정 시세는 정정되지 않는다고 보고(core/availability.py),
+            # 공급자가 느린 날 이미 받은 날을 다시 부르다 실패해 수집 실패로 표시되는 일을 막는다.
+            # 저장된 날을 고쳐 받아야 하면 --redo를 쓴다
+            days, skip = published_sessions(now, args.lookback_sessions), True
         if not args.redo:
             m = KrxRun(source, args.data_dir).run(days, skip_existing=skip)
     except (CollectorError, PermissionDenied) as e:
