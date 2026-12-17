@@ -25,7 +25,9 @@ from core.calendar_align import KR_VENUE, KST, calendar, first_kr_cutoff_at_or_a
 from core.pit_schema import PITRecord
 
 SERIES_PRICE = "krx_daily_price"
+SERIES_BASE = "fsc_krx_base"                       # 기준가 (= 종가 − 전일대비). 수정주가 계수의 재료 (KRX Open API 기준가와 같은 규칙)
 METRIC_OHLCV = "ohlcv"
+CHANGE_FIELD = "vs"                                # 전일대비
 PROVIDER = "FSC"
 SOURCE_URL = "https://www.data.go.kr/data/15094808/openapi.do"
 BASE = "https://apis.data.go.kr/1160100"
@@ -131,13 +133,38 @@ def _int(s) -> Optional[int]:
     return int(t)
 
 
-def price_records(rows: list, bas_dt: date, *, contract_id: str, raw_sha: str, ingested_at_utc: datetime,
-                  latest: Callable[[tuple], Optional[PITRecord]]) -> tuple[list, dict]:
+def price_records(rows: list, bas_dt: date, **kw) -> tuple[list, dict]:
     """하루치 시세 행 → 종목마다 레코드 하나 (값은 {open, high, low, close, volume, value, shares, mktcap} JSON).
 
     반환: (새 레코드, 건수). 다시 받은 같은 값은 넣지 않고, 값이 바뀌었으면 이전 버전을 가리킨다.
     기준일이 다르거나 숫자가 아닌 행은 건너뛰고 건수(bad_rows)로 남긴다.
     """
+    return _records(rows, bas_dt, series_id=SERIES_PRICE, metric_id=METRIC_OHLCV,
+                    content=lambda row: {name: _int(row[f]) for f, name in VALUE_FIELDS.items()}, **kw)
+
+
+def _base(row: dict) -> dict:
+    close, chg = _int(row["clpr"]), _int(row[CHANGE_FIELD])
+    if close is None or chg is None:
+        raise ValueError("종가·전일대비 없음")
+    if close - chg <= 0:
+        raise ValueError("기준가가 0 이하")
+    return {"base": close - chg, "chg": chg}
+
+
+def base_records(rows: list, bas_dt: date, **kw) -> tuple[list, dict]:
+    """하루치 시세 행 → 종목마다 기준가 레코드 (값: {base, chg}). 기준가 = 종가 − 전일대비.
+
+    collectors.krx_openapi.base_records와 같은 규칙이다 (거래소가 분할·병합·무상증자·권리락을 반영해 정한 그날의
+    비교 기준). 금융위 응답은 한국거래소 자료를 그대로 개방한 것이라 전일대비(vs)가 KRX의 CMPPREVDD_PRC와 같다."""
+    return _records(rows, bas_dt, series_id=SERIES_BASE, metric_id="base", content=_base, **kw)
+
+
+def _records(rows: list, bas_dt: date, *, series_id: str, metric_id: str, content: Callable[[dict], dict],
+             contract_id: str, raw_sha: str, ingested_at_utc: datetime,
+             latest: Callable[[tuple], Optional[PITRecord]]) -> tuple[list, dict]:
+    """하루치 행 → 종목마다 레코드 하나. content(row)가 값 JSON이 된다 (KeyError·ValueError면 해석 못 한 행)."""
+    tag = "" if series_id == SERIES_PRICE else f"{metric_id}|"
     cal = calendar(KR_VENUE)
     day = pd.Timestamp(bas_dt)
     close = session_close_utc(day, KR_VENUE).to_pydatetime() if cal.is_session(day) else None
@@ -149,19 +176,19 @@ def price_records(rows: list, bas_dt: date, *, contract_id: str, raw_sha: str, i
             isin = row["isinCd"].strip()
             if row["basDt"].strip() != f"{bas_dt:%Y%m%d}" or not isin:
                 raise ValueError("기준일·ISIN 이상")
-            content = {name: _int(row[f]) for f, name in VALUE_FIELDS.items()}
-        except (KeyError, ValueError, AttributeError):
+            value_obj = content(row)
+        except (KeyError, ValueError, AttributeError, TypeError):
             counts["bad_rows"] += 1
             continue
         if isin in seen:
             counts["duplicates"] += 1
             continue
         seen.add(isin)
-        value = json.dumps(content, sort_keys=True)
+        value = json.dumps(value_obj, sort_keys=True)
         attrs = {"srtnCd": row["srtnCd"].strip(), "name": row["itmsNm"].strip(), "market": row["mrktCtg"].strip()}
-        rec = PITRecord(entity_id=isin, series_id=SERIES_PRICE, metric_id=METRIC_OHLCV, available_at_utc=avail,
+        rec = PITRecord(entity_id=isin, series_id=series_id, metric_id=metric_id, available_at_utc=avail,
                         ingested_at_utc=ingested_at_utc,
-                        revision_id=f"{isin}|{bas_dt:%Y%m%d}|{hashlib.sha256(value.encode()).hexdigest()[:10]}",
+                        revision_id=f"{isin}|{tag}{bas_dt:%Y%m%d}|{hashlib.sha256(value.encode()).hexdigest()[:10]}",
                         value=value, unit="json", source_provider=PROVIDER, raw_payload_hash=raw_sha,
                         license_contract_id=contract_id, observation_period_start=bas_dt, observation_period_end=bas_dt,
                         event_time_utc=close, provider_available_at_utc=prov, currency="KRW", source_url=SOURCE_URL,

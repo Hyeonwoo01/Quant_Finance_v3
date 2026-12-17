@@ -3,7 +3,9 @@ name: krx-daily
 # 평일 14:23·16:53·20:23 KST에 한국 주식 일별 시세를 받아 **비공개 저장소**에 쌓는다 (GitHub 예약 실행이 늦거나 건너뛰어질 때를 대비해 세 번, 이미 받은 날은 건너뜀). 공급원 두 곳 (DATA_SOURCES.md '한국 주식 가격'):
 #   fsc = 금융위원회 주식시세정보 (공공데이터포털, 원천 한국거래소) — 저장만 허용
 #   krx = 한국거래소 KRX Open API 일별매매정보 — 비상업 연구용 저장·학습 허용, 인증키 이용기간 안에서만
-# 둘 다 제3자 제공·재배포가 금지돼 있어 공개 data 브랜치에 두지 않는다. 예약 실행은 키가 있는 공급원을 모두 받는다.
+#         (2027-01-29 서비스 종료. 그 뒤 기준일은 fsc로 잇고, 이미 받은 krx는 계속 쓴다 — DATA_SOURCES.md 'KRX Open API 종료')
+# 둘 다 제3자 제공·재배포가 금지돼 있어 공개 data 브랜치에 두지 않는다. 세 번의 수집 예약 모두 키가 있는 공급원을 다 받는다
+# (krx 종료 뒤 fsc가 유일한 공급원이라 예비 예약도 fsc를 받아야 한다. 이미 받은 날은 호출 없이 건너뜀).
 # 필요한 설정 (Settings → Secrets and variables → Actions):
 #   Secrets: PRIVATE_DATA_TOKEN(비공개 저장소 Contents 읽기·쓰기), DATA_GO_KR_KEY(fsc), KRX_API_KEY(krx)
 #   Variables: KRX_KEY_VALID_UNTIL(krx 인증키 이용기간 마지막 날, YYYY-MM-DD — 없거나 지나면 krx는 받지 않음),
@@ -65,7 +67,7 @@ jobs:
       END: ${{ inputs.end }}
       REDO_DAYS: ${{ inputs.redo_days }}
       REDO_REASON: ${{ inputs.redo_reason }}
-      SOURCE: ${{ inputs.source || (github.event.schedule == '23 5 * * 1-5' && 'all' || 'krx') }}
+      SOURCE: ${{ inputs.source || ((github.event.schedule == '23 5 * * 1-5' || github.event.schedule == '53 7 * * 1-5' || github.event.schedule == '23 11 * * 1-5') && 'all' || 'krx') }}
       PRIVATE_REPO: ${{ vars.PRIVATE_DATA_REPO || format('{0}/Quant_Finance_v3_private', github.repository_owner) }}
     steps:
       - uses: actions/checkout@v5
@@ -147,9 +149,15 @@ jobs:
           status=0
           for src in fsc krx; do
             [ "$SOURCE" = all ] || [ "$SOURCE" = "$src" ] || continue
-            if [ "$src" = fsc ] && { [ "$MODE" = derive ] || [ "$MODE" = pubcheck ] || [ "$MODE" = pubreport ]; }; then continue; fi
+            if [ "$src" = fsc ] && { [ "$MODE" = pubcheck ] || [ "$MODE" = pubreport ]; }; then continue; fi
             if [ "$src" = fsc ] && [ -z "$DATA_GO_KR_KEY" ]; then echo "fsc: DATA_GO_KR_KEY 없음 — 건너뜀"; continue; fi
             if [ "$src" = krx ] && [ -z "$KRX_API_KEY" ]; then echo "krx: KRX_API_KEY 없음 — 건너뜀"; continue; fi
+            # KRX Open API 종료(2027-01-29) 뒤에는 새로 받지 않는다. 이용기간이 지났으면 호출하는 모드만 건너뛴다
+            # (derive·pubreport는 이미 받은 자료만 쓰므로 그대로 돈다)
+            if [ "$src" = krx ] && [ -n "$KRX_KEY_VALID_UNTIL" ] && [[ "$(TZ=Asia/Seoul date +%F)" > "$KRX_KEY_VALID_UNTIL" ]] \
+               && [ "$MODE" != derive ] && [ "$MODE" != pubreport ] && [ "$MODE" != migrate ]; then
+              echo "krx: 이용기간($KRX_KEY_VALID_UNTIL)이 지나 새로 받지 않음 — 건너뜀"; continue
+            fi
             echo "== $src"
             run_source "$src" || status=1
           done

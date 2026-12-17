@@ -102,12 +102,13 @@ FSC_KRX_STOCK_PRICE = DataSourceContract(
     frequency="daily", unit="KRW|shares", currency="KRW", native_timezone="Asia/Seoul",
     availability_policy_id="provider_next_business_day_1300_then_kr_cutoff",
     revision_policy="같은 종목·기준일의 값이 바뀌면 새 revision",
-    storage_allowed=True, caching_allowed=True, archival_allowed=True, ml_training_allowed=False,
+    storage_allowed=True, caching_allowed=True, archival_allowed=True, ml_training_allowed=True,
     llm_input_allowed=False, public_display_allowed=False, raw_redistribution_allowed=False,
-    derived_data_use_allowed=False, approval_status=ApprovalStatus.APPROVED_FOR_INTERNAL_USE,
-    license_url="https://www.data.go.kr/data/15094808/openapi.do", license_reviewed_at=datetime(2026, 11, 10, tzinfo=timezone.utc),
+    derived_data_use_allowed=True, approval_status=ApprovalStatus.APPROVED_FOR_TRAINING,
+    license_url="https://www.data.go.kr/data/15094808/openapi.do", license_reviewed_at=datetime(2026, 12, 17, tzinfo=timezone.utc),
     permission_reference="공공데이터포털 데이터셋 15094808 설명 (공공누리 제4유형, 제3자 제공·재배포 금지), 2026-11-10 원문 확인 — "
-                         "DATA_SOURCES.md '한국 주식 가격'. 비공개 저장·개인 비상업 분석만",
+                         "DATA_SOURCES.md '한국 주식 가격'. 비공개 저장·개인 비상업 분석만. ML 학습·파생 피처는 2026-12-17 "
+                         "사용자 판단으로 허용 (비공개·개인 비상업 연구는 허락 범위 안으로 봄, 한국거래소 확인은 받지 않음)",
     attribution_required=True, fallback_source_id=None, max_staleness_policy_id="kr_daily_2_sessions")
 
 # 한국거래소 KRX Open API 일별매매정보 (이용약관 2025-12-26 시행, 2026-11-15 원문 확인).
@@ -115,6 +116,9 @@ FSC_KRX_STOCK_PRICE = DataSourceContract(
 # 제11조 ③ 이용계약 종료 뒤 이용 금지 / 제10조 ③ 결과 화면에 "한국거래소 통계정보" 표시.
 # → 비공개 저장소 안에서 비상업 연구용 저장·학습·파생 지표를 허용한다. 원본 공개·재배포·AI 어시스턴트 입력(제3자 서비스로
 #   보내는 것)은 막는다. 장기 보관(archival)은 이용기간이 끝나면 지워야 하므로 막는다. AI·머신러닝을 직접 언급한 조항은 없다.
+# 서비스 종료 (2026-12-25 신규 발급·연장 중단, 2027-01-29 종료): 그 뒤 기준일은 금융위 주식시세정보로 받는다. 이미 받은
+#   자료는 종료 뒤에도 학습에 계속 쓴다 — 2026-12-17 사용자 판단. 제11조 ③(계약 종료 뒤 이용 금지)과 충돌할 수 있음을
+#   알고 내린 판단이다 (DATA_SOURCES.md 'KRX Open API 종료').
 KRX_OPENAPI_STOCK = DataSourceContract(
     contract_id="krx_openapi_stock_v1", provider="KRX", source_id="krx_openapi_stock",
     series_or_endpoint="openapi.krx.co.kr 유가증권·코스닥·코넥스 일별매매정보 (stk_bydd_trd · ksq_bydd_trd · knx_bydd_trd)",

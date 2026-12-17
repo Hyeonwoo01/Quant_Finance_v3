@@ -84,14 +84,14 @@ def breakdown(p: pd.DataFrame, col: str) -> dict:
 
 def run(data_dir, target_id: str = "RET_5D", *, start: date = date(2010, 1, 1), first_test: date = date(2016, 1, 1),
         vault_start: date = date(2024, 11, 1), every: int = 5, models=MODELS, liquidity_pct: float = 0.2,
-        min_history: int = 252, embargo_sessions: int = 5, today=None, record: bool = True, log=print,
+        min_history: int = 252, embargo_sessions: int = 5, record: bool = True, log=print,
         top: float = 0.1, keep: float = None, notional: float = 1e8, public_dir=None, market: bool = False,
         feature_set: str = "v1", train_start: date = None) -> dict:
     """feature_set: v1 = price_v1, v2 = price_v2 (이상현상 피처 4개 추가).
     train_start: 주면 모든 모델의 학습을 이 날짜 이후 판단일로만 (예: 재무가 있는 구간만 학습). 검증 폴드는 그대로."""
     t0 = time.time()
     t = TARGETS[target_id]
-    panel = load_price_panel(data_dir, start, vault_start - timedelta(days=1), today=today)
+    panel = load_price_panel(data_dir, start, vault_start - timedelta(days=1))
     from feature_store.corp_links import load_links
     links = load_links(data_dir) if public_dir else {}
     reports = fund.report_table(fund.load_fin_hist(public_dir, links)) if public_dir else None

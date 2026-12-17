@@ -29,7 +29,7 @@ def env_lock_hash(path: str = "requirements.txt") -> str:
     return hashlib.sha256(p.read_bytes()).hexdigest()[:16] if p.exists() else "unknown"
 
 
-def data_snapshot_id(data_dir, series=("krx_openapi_daily", "krx_openapi_base")) -> str:
+def data_snapshot_id(data_dir, series=("krx_openapi_daily", "krx_openapi_base", "krx_daily_price", "fsc_krx_base")) -> str:
     """데이터 스냅샷: 시리즈별 파일 이름·크기 목록의 해시 (내용을 다 읽지 않고 바뀌었는지 알아본다)."""
     h = hashlib.sha256()
     for s in series:

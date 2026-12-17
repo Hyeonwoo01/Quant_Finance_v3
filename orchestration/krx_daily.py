@@ -34,7 +34,8 @@ from typing import Callable
 
 from collectors import krx_openapi
 from collectors.base_client import BudgetExhausted, CallBudget, CollectorError
-from collectors.fsc_krx import (PRICE_PATH, PROVIDER_READY, SERIES_PRICE, VALUE_FIELDS, FscClient, FscError,
+from collectors import fsc_krx
+from collectors.fsc_krx import (PRICE_PATH, PROVIDER_READY, SERIES_BASE, SERIES_PRICE, VALUE_FIELDS, FscClient, FscError,
                                 price_records, schema_problems)
 from collectors.krx_openapi import SERIES_KRX_BASE, SERIES_KRX_PRICE, KrxApiError, KrxOpenApiClient
 from core.calendar_align import KR_VENUE, calendar
@@ -47,7 +48,7 @@ from storage.raw_store import RawStore
 from storage.visibility import PRIVATE_MARKER, is_private_store
 
 KST = ZoneInfo("Asia/Seoul")
-PRICE_SERIES = frozenset({SERIES_PRICE, SERIES_KRX_PRICE, SERIES_KRX_BASE})     # Parquet로 저장하는 일별 시세 시리즈
+PRICE_SERIES = frozenset({SERIES_PRICE, SERIES_BASE, SERIES_KRX_PRICE, SERIES_KRX_BASE})     # Parquet로 저장하는 일별 시세 시리즈
 PUBLICATION_LOG = Path("state") / "krx_publication_log.jsonl"   # KRX 자료가 언제부터 있었는지 관측한 기록
 MARKET_DONE = time(15, 45)       # 정규장 마감(15:30) 뒤 여유
 MAX_DAYS = 260                   # 한 번 실행에 받는 기준일 수 상한 (과거 채우기를 여러 번에 나눔)
@@ -132,7 +133,8 @@ class PriceSource:
 
 
 def fsc_source(client: FscClient) -> PriceSource:
-    return PriceSource("fsc", client, FSC_KRX_STOCK_PRICE, SERIES_PRICE, price_records, schema_problems, FscError)
+    return PriceSource("fsc", client, FSC_KRX_STOCK_PRICE, SERIES_PRICE, price_records, schema_problems, FscError,
+                       extra=((SERIES_BASE, fsc_krx.base_records),))
 
 
 def krx_source(client: KrxOpenApiClient) -> PriceSource:
@@ -227,11 +229,15 @@ class KrxRun:
             m.errors.append(f"{self.data_dir}: 비공개 저장소 표식({PRIVATE_MARKER})이 없음")
             m.finish(self.now())
             return m
-        apis = {v: k for k, v in krx_openapi.ALL_MARKETS.items()}
+        if self.source.name == "fsc":                 # 공급원마다 원본의 주소·기준일 파라미터·응답 형식이 다르다
+            apis, date_param = {PRICE_PATH.rsplit("/", 1)[-1]}, "basDt"
+            parse = lambda body: fsc_krx.parse_page(body)[0]          # noqa: E731
+        else:
+            apis, date_param, parse = set(krx_openapi.ALL_MARKETS.values()), krx_openapi.DATE_PARAM, krx_openapi.parse_rows
         by_day: dict[str, list] = {}
         for e in self.raw.index_entries(self.source.contract.source_id):
             api = (e.get("url") or "").rstrip("/").rsplit("/", 1)[-1]
-            day = (e.get("params") or {}).get(krx_openapi.DATE_PARAM)
+            day = (e.get("params") or {}).get(date_param)
             if e.get("http_status") == 200 and api in apis and day:
                 by_day.setdefault(day, []).append(e)
         for day_s in sorted(by_day):
@@ -239,8 +245,8 @@ class KrxRun:
             store = self.pit.load(parts=[(sid, f"{day:%Y-%m-%d}") for sid, _ in self.source.extra])
             for e in sorted(by_day[day_s], key=lambda x: x["received_at_utc"]):    # 받은 순서대로 (정정 이력 유지)
                 try:
-                    rows = krx_openapi.parse_rows(self.raw.get(self.source.contract.source_id, e["sha256"]))
-                except (KrxApiError, ValueError, OSError) as err:
+                    rows = parse(self.raw.get(self.source.contract.source_id, e["sha256"]))
+                except (KrxApiError, FscError, ValueError, OSError) as err:
                     m.errors.append(f"{day}: 원본 {e['sha256'][:12]} 읽기 실패 {type(err).__name__}")
                     continue
                 if not rows:
@@ -413,7 +419,7 @@ def main(argv=None) -> int:
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--probe", action="store_true")
     ap.add_argument("--derive-from-raw", action="store_true",
-                    help="krx: 저장된 원본 응답으로 기준가 시리즈를 다시 만들기 (호출 없음)")
+                    help="저장된 원본 응답으로 기준가 시리즈를 다시 만들기 (호출 없음)")
     ap.add_argument("--observe-publication", action="store_true",
                     help="krx: 장이 끝난 가장 최근 세션의 자료가 지금 있는지 관측해 기록 (저장 없음)")
     args = ap.parse_args(argv)
@@ -444,17 +450,17 @@ def main(argv=None) -> int:
         if args.probe:
             print("\n".join(probe(client, last) if args.source == "fsc" else krx_probe(client, last)))
             return 0
-        if args.source == "krx":                 # 약관 제11조 ③: 이용기간 밖에서는 받지도 쓰지도 않는다
+        if args.derive_from_raw:                 # 호출 없이 이미 받은 원본만 쓴다 (서비스 종료 뒤에도 쓰기로 함, DATA_SOURCES.md)
+            m = KrxRun(source, args.data_dir).derive_from_raw()
+            print(f"원본에서 다시 만듦 [{args.source}]: {m.status} {dict(m.counts)}")
+            for w in m.errors[:5]:
+                print("오류:", w)
+            return 0 if m.status != "failed" else 1
+        if args.source == "krx":                 # 약관 제11조 ③: 이용기간 밖에서는 새로 받지 않는다
             valid_until = krx_openapi.parse_valid_until(os.environ.get("KRX_KEY_VALID_UNTIL"))
             krx_openapi.check_license(valid_until, now.astimezone(KST).date())
             if is_private_store(args.data_dir):
                 krx_openapi.record_license(args.data_dir, valid_until, now)
-            if args.derive_from_raw:
-                m = KrxRun(source, args.data_dir).derive_from_raw()
-                print(f"원본에서 다시 만듦 [krx]: {m.status} {dict(m.counts)}")
-                for w in m.errors[:5]:
-                    print("오류:", w)
-                return 0 if m.status != "failed" else 1
             if args.publication_report:
                 p = Path(args.data_dir) / PUBLICATION_LOG
                 lines = p.read_text(encoding="utf-8").splitlines() if p.exists() else []
@@ -475,8 +481,8 @@ def main(argv=None) -> int:
                 rec = KrxRun(source, args.data_dir).observe_publication(day)
                 print(f"공개 관측: 기준일 {day}, {rec['checked_at_kst'][:16]} KST, 건수 {rec['rows']}, 있음={rec['available']}")
                 return 0
-        elif args.derive_from_raw or args.observe_publication:
-            print("--derive-from-raw·--observe-publication은 --source krx에서만", file=sys.stderr)
+        elif args.observe_publication:
+            print("--observe-publication은 --source krx에서만", file=sys.stderr)
             return 2
         if args.redo:
             if not args.redo_reason:
