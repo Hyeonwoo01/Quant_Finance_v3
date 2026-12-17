@@ -78,8 +78,10 @@ def test_contract_is_internal_only():
     reg = default_registry()
     cid = FSC_KRX_STOCK_PRICE.contract_id
     assert reg.is_allowed(cid, Purpose.STORAGE)
-    for p in (Purpose.RAW_REDISTRIBUTION, Purpose.PUBLIC_DISPLAY, Purpose.ML_TRAINING, Purpose.DERIVED_USE, Purpose.LLM_INPUT):
-        assert not reg.is_allowed(cid, p)                  # 한국거래소 답변 전까지 학습·파생 지표도 막는다
+    for p in (Purpose.ML_TRAINING, Purpose.DERIVED_USE):  # KRX Open API 종료로 학습 허용 (2026-12-17 사용자 판단)
+        assert reg.is_allowed(cid, p)
+    for p in (Purpose.RAW_REDISTRIBUTION, Purpose.PUBLIC_DISPLAY, Purpose.LLM_INPUT):
+        assert not reg.is_allowed(cid, p)                  # 공개·재배포·외부 모델 입력은 계속 막는다
 
 
 def test_availability_follows_provider_delay_even_for_backfill():
@@ -186,7 +188,7 @@ def test_run_stores_only_in_private_store_and_is_idempotent(private_dir):
                          parquet_series={SERIES_PRICE}).load([SERIES_PRICE])
     assert store.query_as_of(datetime(2026, 11, 10, 23, 29, tzinfo=UTC), Purpose.STORAGE).empty
     assert len(store.query_as_of(datetime(2026, 11, 10, 23, 30, tzinfo=UTC), Purpose.STORAGE)) == 3
-    assert store.query_as_of(datetime(2026, 11, 12, tzinfo=UTC), Purpose.ML_TRAINING).empty   # 학습 목적으로는 안 나온다
+    assert len(store.query_as_of(datetime(2026, 11, 12, tzinfo=UTC), Purpose.ML_TRAINING)) == 3   # 학습 목적으로도 나온다 (2026-12-17 허용)
 
 
 def test_scheduled_collect_does_not_call_days_already_stored(private_dir, monkeypatch, capsys):

@@ -7,12 +7,16 @@ from datetime import date, datetime, timedelta, timezone
 import pandas as pd
 import pytest
 
-from collectors.krx_openapi import SERIES_KRX_BASE, SERIES_KRX_PRICE, base_records, record_license
+from collectors.krx_openapi import SERIES_KRX_BASE, SERIES_KRX_PRICE, base_records
 from core.availability import backtest_available_at
 from core.data_contracts import PermissionDenied
 from feature_store.price_panel import corporate_action_days, describe, load_price_panel
-from orchestration.krx_daily import PUBLICATION_LOG, KrxRun, PriceSource, krx_source, last_closed_session
+from collectors.fsc_krx import SERIES_BASE as SERIES_FSC_BASE
+from orchestration.krx_daily import PUBLICATION_LOG, KrxRun, PriceSource, fsc_source, krx_source, last_closed_session
 from storage.pit_store import read_parquet
+from tests.unit.test_fsc_krx import Fake as FakeFsc
+from tests.unit.test_fsc_krx import client as fsc_client
+from tests.unit.test_fsc_krx import row as fsc_row
 from tests.unit.test_krx_openapi import NOW, Clock, FakeKrx, kclient, krx_row, private_dir  # noqa: F401
 
 UTC = timezone.utc
@@ -52,6 +56,66 @@ def test_collect_also_stores_base_series(private_dir):
     assert {r.entity_id: json.loads(r.value)["base"] for r in recs} == {"KRX:005930": 10000, "KRX:000660": 200000}
 
 
+def fsc_d2_fake():
+    """D2를 금융위 응답으로: split_fake의 D2와 같은 값 + 우선주(ISIN 가운데 자리 ≠ 단축코드) + 코넥스 종목."""
+    f = FakeFsc()
+    f.days = {"20261110": [
+        fsc_row("KR7005930003", "005930", "삼성전자", 10500, day="20261110", vs="500", lstgStCnt="29598189610"),
+        fsc_row("KR7000660001", "000660", "SK하이닉스", 202000, day="20261110", vs="2000"),
+        fsc_row("KR7005931001", "005935", "삼성전자우", 9000, day="20261110", vs="-100"),
+        fsc_row("KR7199999990", "199999", "코넥스종목", 3000, day="20261110", market="KONEX", vs="0")]}
+    return f
+
+
+def test_panel_uses_fsc_for_days_without_krx(private_dir):
+    """KRX Open API 종료 뒤: KRX 파일이 없는 날은 금융위 자료로 잇는다. 두 공급원을 넘나들어도 조정 계수가 맞고,
+    코넥스는 빼고, 종목코드는 단축코드(srtnCd)다. 같은 날 두 공급원이 다 있으면 KRX를 쓴다."""
+    clock = Clock(datetime(2026, 11, 15, 9, 0, tzinfo=UTC))
+    KrxRun(krx_source(kclient(split_fake(), clock, markets=KOSPI_ONLY)), private_dir, now=clock, version="t").run([D1])
+    m = KrxRun(fsc_source(fsc_client(fsc_d2_fake(), clock)), private_dir, now=clock, version="t").run([D2])
+    assert m.status == "ok" and m.counts["fsc_krx_base_added"] == 4                     # 수집할 때 기준가도 함께
+    panel = load_price_panel(private_dir, D1, D2)
+    d2 = panel[panel.date == pd.Timestamp(D2)].set_index("code")
+    assert sorted(d2.index) == ["000660", "005930", "005935"]                           # 코넥스 제외, 우선주 코드
+    assert set(d2["market"]) == {"KOSPI"}
+    assert d2.loc["005930", "factor"] == pytest.approx(0.2)                             # 10,000 / KRX D1 종가 50,000
+    assert d2.loc["005930", "ret_cc"] == pytest.approx(0.05)
+    assert d2.loc["000660", "factor"] == 1.0
+    # 같은 날 KRX 파일이 생기면 그쪽이 우선한다
+    KrxRun(krx_source(kclient(split_fake(), clock, markets=KOSPI_ONLY)), private_dir, now=clock, version="t").run([D2])
+    d2k = load_price_panel(private_dir, D2, D2).set_index("code")
+    assert sorted(d2k.index) == ["000660", "005930"]
+
+
+def test_fsc_derive_from_raw_rebuilds_base_for_days_collected_before(private_dir):
+    """기준가 시리즈를 만들기 전에 받은 금융위 자료도 저장된 원본으로 기준가를 채운다 (호출 없음)."""
+    clock = Clock(NOW)
+    fake = fsc_d2_fake()
+    src = fsc_source(fsc_client(fake, clock))
+    KrxRun(PriceSource(**{**src.__dict__, "extra": ()}), private_dir, now=clock, version="t").run([D2])
+    assert not (private_dir / "pit_versions" / SERIES_FSC_BASE).exists()
+    n = len(fake.calls)
+    m = KrxRun(src, private_dir, now=Clock(NOW + timedelta(days=5)), version="t").derive_from_raw()
+    assert m.status == "ok" and m.counts["fsc_krx_base_added"] == 4 and len(fake.calls) == n
+    recs = {r.entity_id: json.loads(r.value) for r in read_parquet(private_dir / "pit_versions" / SERIES_FSC_BASE / "2026-11-10.parquet")}
+    assert recs["KR7005930003"] == {"base": 10000, "chg": 500} and recs["KR7005931001"]["base"] == 9100
+    assert all(r.ingested_at_utc == NOW for r in read_parquet(private_dir / "pit_versions" / SERIES_FSC_BASE / "2026-11-10.parquet"))
+
+
+def test_panel_refuses_records_under_another_contract(private_dir):
+    """시리즈마다 정해진 계약의 레코드만 읽는다 (다른 계약의 자료가 섞여 들어오면 멈춘다)."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+    clock = Clock(NOW)
+    KrxRun(fsc_source(fsc_client(fsc_d2_fake(), clock)), private_dir, now=clock, version="t").run([D2])
+    f = private_dir / "pit_versions" / "krx_daily_price" / "2026-11-10.parquet"
+    t = pq.read_table(f)
+    i = t.schema.get_field_index("license_contract_id")
+    pq.write_table(t.set_column(i, "license_contract_id", pa.array(["krx_openapi_stock_v1"] * len(t))), f)
+    with pytest.raises(PermissionDenied, match="예상하지 못한 계약"):
+        load_price_panel(private_dir, D2, D2)
+
+
 def test_derive_from_raw_rebuilds_base_for_old_days(private_dir):
     clock = Clock(NOW)
     old = krx_source(kclient(split_fake(), clock, markets=KOSPI_ONLY))
@@ -80,10 +144,7 @@ def test_backtest_available_at_only_for_original_market_data(private_dir):
 def test_panel_adjusts_for_split_and_respects_as_of(private_dir):
     clock = Clock(datetime(2026, 11, 15, 9, 0, tzinfo=UTC))
     KrxRun(krx_source(kclient(split_fake(), clock, markets=KOSPI_ONLY)), private_dir, now=clock, version="t").run([D1, D2])
-    with pytest.raises(PermissionDenied, match="이용기간"):
-        load_price_panel(private_dir, D1, D2, today=date(2026, 11, 15))     # 이용기간 기록 없음
-    record_license(private_dir, date(2027, 10, 25), NOW)
-    panel = load_price_panel(private_dir, D1, D2, today=date(2026, 11, 15))
+    panel = load_price_panel(private_dir, D1, D2)      # 이용기간 기록과 무관하게 이미 받은 자료를 쓴다 (2026-12-17 판단)
     s = panel[panel.code == "005930"].set_index("date")
     assert s.loc[pd.Timestamp(D2), "factor"] == pytest.approx(0.2)          # 10,000 / 50,000
     assert s.loc[pd.Timestamp(D2), "ret_cc"] == pytest.approx(0.05)         # 분할을 뺀 실제 상승
@@ -94,13 +155,11 @@ def test_panel_adjusts_for_split_and_respects_as_of(private_dir):
     d = describe(panel)
     assert d["rows"] == 4 and d["action_days"] == 1 and "50000" not in json.dumps(d)
     # as_of: D1 값은 D1 다음 세션 13:00 뒤 첫 08:30(11/10 23:30 UTC)부터, D2 값은 11/11 23:30 UTC부터
-    early = load_price_panel(private_dir, D1, D2, today=date(2026, 11, 15), as_of_utc=datetime(2026, 11, 11, 0, tzinfo=UTC))
+    early = load_price_panel(private_dir, D1, D2, as_of_utc=datetime(2026, 11, 11, 0, tzinfo=UTC))
     assert sorted(early["date"].dt.date.unique()) == [D1]
     # 첫날의 계수: 시작일 전 파일의 종가를 쓴다
-    later = load_price_panel(private_dir, D2, D2, today=date(2026, 11, 15))
+    later = load_price_panel(private_dir, D2, D2)
     assert later.set_index("code").loc["005930", "factor"] == pytest.approx(0.2) and len(later) == 2
-    with pytest.raises(PermissionDenied, match="이용기간"):
-        load_price_panel(private_dir, D1, D2, today=date(2027, 10, 26))     # 이용기간이 지남
 
 
 def test_publication_report_does_not_count_failed_calls_as_missing():

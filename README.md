@@ -70,8 +70,8 @@
 | 한국 연휴 중 미국 누적수익률 | ✅ | `core/calendar_align.py` |
 | 종목 식별자 시점별 매핑 (4-8) | ✅ | `core/security_master.py` — 수집 시작(2026-11-11) 이후만 |
 | 거시지표 수정 이력 | 🔶 | 값 변경은 새 버전. 공식 발표 시각은 아직 없음(받은 시각 기준) |
-| 비수정주가 (저장) | ✅ | `collectors/fsc_krx.py` — 금융위원회 시세, 2023-11-10 기준일부터 비공개 저장소에 수집 중 (약 208만 건). 계약상 학습 불가 |
-| 비수정주가 (학습용) | ✅ | `collectors/krx_openapi.py` — 한국거래소 KRX Open API, 2010-01-04부터 비공개 저장소에 (비상업 학습 허용, 이용기간 가드) |
+| 비수정주가 (저장) | ✅ | `collectors/fsc_krx.py` — 금융위원회 시세, 2023-11-10 기준일부터 비공개 저장소에 수집 중 (약 208만 건). KRX Open API 종료(2027-01-29) 뒤 기준일의 학습용 공급원 (2026-12-17 사용자 판단으로 학습 허용) |
+| 비수정주가 (학습용) | ✅ | `collectors/krx_openapi.py` — 한국거래소 KRX Open API, 2010-01-04부터 비공개 저장소에 (비상업 학습 허용). 2027-01-29 서비스 종료 — 새로 받지 않고, 이미 받은 자료는 계속 쓴다 |
 | 수정주가 (분할·무상증자 등) | ✅ | `feature_store/price_panel.py` — 거래소 기준가로 만든 날마다의 조정 계수 (가격 수익률) |
 | 백테스트용 가용 시각 | ✅ | `core/availability.py` — 정정되지 않는 시장 확정값의 원본만 공급자 규칙 시각 |
 | 현금배당·권리일정 PIT (총수익률) | ⬜ | 배당 공급원 검토 필요 |
@@ -168,8 +168,8 @@ Quant_Finance_v3/
 │   ├── opendart_segments.py         # 영업부문·지역 숫자 추출 (5-3)
 │   ├── opendart_corpcode.py         # 고유번호 ↔ 종목코드 (4-8)
 │   ├── macro_sources.py             # 관세청·ECOS·EIA (5-2)
-│   ├── fsc_krx.py                   # 금융위원회 주식시세 — 비공개 저장 전용, 학습 불가 (8-1)
-│   └── krx_openapi.py               # 한국거래소 KRX Open API 일별매매 — 비공개, 학습 허용, 이용기간 가드 (8-1)
+│   ├── fsc_krx.py                   # 금융위원회 주식시세 — 비공개, KRX 종료 뒤 학습용 공급원 (8-1)
+│   └── krx_openapi.py               # 한국거래소 KRX Open API 일별매매 — 비공개, 학습 허용, 2027-01-29 종료 (8-1)
 │
 ├── storage/                         # 파일 저장 (6-1, 6-2)
 │   ├── raw_store.py · pit_store.py · manifests.py
@@ -228,8 +228,8 @@ Quant_Finance_v3/
 | 관세청 품목별 수출입 | `kcs_itemtrade_v1` | ✅ | ✅ | ✅ | ✅ | 공개 |
 | 한국은행 ECOS (한국은행 작성 통계만) | `bok_ecos_v1` | ✅ | ✅ | ✅ | ✅ | 공개 |
 | 미국 EIA (EIA 작성 시리즈만) | `eia_v1` | ✅ | ✅ | ✅ | ✅ | 공개 |
-| 금융위원회 주식시세 (원천: 한국거래소) | `fsc_krx_stock_price_v1` | ✅ | ❌ | ❌ | ❌ | **비공개만** |
-| 한국거래소 KRX Open API 일별매매정보 | `krx_openapi_stock_v1` | ✅ | ✅ (비상업 연구) | ❌ | ❌ | **비공개만**, 인증키 이용기간 안에서만 |
+| 금융위원회 주식시세 (원천: 한국거래소) | `fsc_krx_stock_price_v1` | ✅ | ✅ (2026-12-17 사용자 판단) | ❌ | ❌ | **비공개만** |
+| 한국거래소 KRX Open API 일별매매정보 | `krx_openapi_stock_v1` | ✅ | ✅ (비상업 연구) | ❌ | ❌ | **비공개만**, 이용기간 안에서만 새로 받음 (이미 받은 자료는 종료 뒤에도 씀) |
 
 FRED/ALFRED는 서면 허가 없이 저장·학습에 쓰지 않습니다 (가이드 3-2). 계약이 바뀌면 기존 계약을 고치지 않고 새 ID로 등록합니다.
 
@@ -239,7 +239,7 @@ FRED/ALFRED는 서면 허가 없이 저장·학습에 쓰지 않습니다 (가�
 |---|---|---|---|---|
 | [`opendart-daily`](.github/workflows/opendart-daily.yml) | 매일 06:17 | 종목 식별자 매핑 → 최근 7일 공시 → 정기보고서 재무제표 → 사업부문 XBRL | 공개 `data` 브랜치 | `collect` · `check` · `probe-xbrl` |
 | [`macro-daily`](.github/workflows/macro-daily.yml) | 매일 07:47 | 관세청·ECOS·EIA 지표 | 공개 `data` 브랜치 | `collect` · `check` · `probe` |
-| [`krx-daily`](.github/workflows/krx-daily.yml) | 평일 14:23 (+ 저녁·이른 아침 공개 관측) | 한국 주식 일별 시세 (전 종목, 공급원: 금융위원회·KRX Open API) | **비공개 저장소** | `collect` · `backfill` · `redo` · `check` · `probe` · `compare` · `migrate` · `derive` · `pubcheck` · `rulecheck` (공급원 `all`·`fsc`·`krx`) |
+| [`krx-daily`](.github/workflows/krx-daily.yml) | 평일 14:23·16:53·20:23 (+ 저녁·이른 아침 공개 관측) | 한국 주식 일별 시세 (전 종목, 공급원: 금융위원회·KRX Open API) | **비공개 저장소** | `collect` · `backfill` · `redo` · `check` · `probe` · `compare` · `migrate` · `derive` · `pubcheck` · `rulecheck` (공급원 `all`·`fsc`·`krx`) |
 | [`research`](.github/workflows/research.yml) | 수동 | 기준선·Model A의 Purged Walk-forward 실험 (Vault 구간은 읽지 않음) | 비공개 저장소 `experiments/` | 타깃·판단 간격·검증 시작·Vault 시작·모델 |
 | [`assistant-eval`](.github/workflows/assistant-eval.yml) | 수동 | AI 어시스턴트 평가 세트를 실제 모델로 실행 | 실행 요약·아티팩트 | — |
 | [`tests`](.github/workflows/tests.yml) | push·PR | `pytest` (Python 3.12·3.13) | — | — |
@@ -263,7 +263,7 @@ state/                                           대기열 (재무제표·XBRL �
 PRIVATE_STORE                                    비공개 저장소 표식 (비공개 저장소에만)
 ```
 
-주요 시리즈 (`series_id`): `dart_filings` · `dart_fs` · `dart_segments` · `dart_corp_master` · `kcs_itemtrade` · `bok_ecos` · `eia` · `krx_daily_price`·`krx_openapi_daily`·`krx_openapi_base`(비공개)
+주요 시리즈 (`series_id`): `dart_filings` · `dart_fs` · `dart_segments` · `dart_corp_master` · `kcs_itemtrade` · `bok_ecos` · `eia` · `krx_daily_price`·`fsc_krx_base`·`krx_openapi_daily`·`krx_openapi_base`(비공개)
 
 저장된 데이터를 읽는 예:
 
@@ -358,7 +358,7 @@ GitHub Actions 설정 (Settings → Secrets and variables → Actions):
 | `ANTHROPIC_API_KEY` · `OPENAI_API_KEY` | Secret | assistant-eval (수동 실행, 고른 공급자의 키만 필요, API 비용 발생) |
 | `PRIVATE_DATA_TOKEN` | Secret | krx-daily — 비공개 저장소 Contents 읽기·쓰기 토큰 |
 | `KRX_API_KEY` | Secret | krx-daily (KRX Open API) — 한국거래소 Open API 인증키. 유가증권·코스닥 일별매매정보 활용신청 필요 |
-| `KRX_KEY_VALID_UNTIL` | Variable | krx-daily — KRX 인증키 이용기간 마지막 날 (YYYY-MM-DD). 없거나 지나면 KRX 데이터를 받지 않는다 (약관 제11조 ③) |
+| `KRX_KEY_VALID_UNTIL` | Variable | krx-daily — KRX 인증키 이용기간 마지막 날 (YYYY-MM-DD). 없거나 지나면 KRX 데이터를 새로 받지 않는다 (약관 제11조 ③). 서비스 종료일 2027-01-29로 두면 된다 |
 | `PRIVATE_DATA_REPO` | Variable (선택) | krx-daily — 비공개 저장소 이름. 없으면 `<소유자>/Quant_Finance_v3_private` |
 
 ## 10. 개발 규칙
