@@ -1,0 +1,43 @@
+{
+  "code_version": "b3c109cc24bc76e4964658fec51bc8c0968a3d47",
+  "contract_id": "opendart_corpcode_v1",
+  "counts": {
+    "added": 0,
+    "changed": 0,
+    "code_removed": 0,
+    "new": 0,
+    "unchanged": 4028,
+    "with_code": 4028
+  },
+  "errors": [],
+  "finished_at_utc": "2026-12-18T16:33:03.093740+00:00",
+  "permission": {
+    "approval_status": "approved_for_redistribution",
+    "attribution_required": true,
+    "license_url": "https://opendart.fss.or.kr/intro/terms.do",
+    "permission_reference": "OpenDART 이용약관(2020-01-21 시행) 2026-11-09 원문 검토 — DATA_SOURCES.md#opendart"
+  },
+  "requests": [
+    {
+      "attempts": 1,
+      "endpoint": "corpCode.xml",
+      "http_status": 200,
+      "params": {
+        "crtfc_key": "***"
+      },
+      "raw_stored": false,
+      "rows": 120346,
+      "xml_sha256": "9c63ef5a8e4f010a42f17c2b04500d6c66b6c9a986d31e6d28a0f8cc8a78cc47",
+      "zip_sha256": "1076151723e6c3b1f882031c8f6d733e32437e6a4e812ee5fb9b94f8f5512e9b"
+    }
+  ],
+  "run_id": "20261218T162903Z-corp",
+  "schema_version": "manifest-1",
+  "source_id": "opendart_corpcode",
+  "started_at_utc": "2026-12-18T16:29:03.186904+00:00",
+  "status": "ok",
+  "target": {
+    "endpoint": "corpCode.xml"
+  },
+  "warnings": []
+}
