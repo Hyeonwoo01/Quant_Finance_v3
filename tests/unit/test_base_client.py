@@ -70,6 +70,18 @@ def test_other_4xx_fails_immediately():
     assert SECRET not in str(e.value)
 
 
+def test_4xx_shows_provider_error_without_secret():
+    """403의 원인(키 무효인지, 방화벽 차단인지)을 로그로 가리려고 응답 앞부분을 남긴다. 응답에 키가 되비쳐도 지운다."""
+    body = ('{"error": {"code": "API_KEY_INVALID",\n "message": "invalid api_key ' + SECRET + '"}}' + " x" * 300).encode()
+    t = FakeTransport((403, {}, body))
+    c, _ = client(t)
+    with pytest.raises(RequestFailed) as e:
+        c.get("x", {"api_key": SECRET})
+    msg = str(e.value)
+    assert "HTTP 403 — 응답: " in msg and "API_KEY_INVALID" in msg and SECRET not in msg and "\n" not in msg
+    assert len(msg.split(" — 응답: ")[1]) <= 200
+
+
 def test_too_long_retry_after_stops_instead_of_waiting():
     t = FakeTransport((429, {"retry-after": "3600"}, b""))
     c, sleeps = client(t, max_retry_after=300)
