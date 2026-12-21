@@ -73,6 +73,9 @@ class HttpResponse:
         return json.loads(self.body.decode("utf-8"))
 
 
+# 연락처(저장소 주소)를 밝힌다. EIA는 2026-12-20 무렵부터 이름만 있는 User-Agent를 방화벽에서 403으로 막는다
+# (라이브러리 기본값이나 연락용 URL이 있는 값은 통과, 2026-12-21 확인)
+USER_AGENT = "quant-finance-v3/1.0 (+https://github.com/Hyeonwoo01/Quant_Finance_v3)"
 TOTAL_TIMEOUT_FACTOR = 10        # 응답 하나를 다 받는 데 쓰는 전체 시간 상한 = timeout × 이 값
 
 
@@ -94,7 +97,7 @@ def urllib_transport(url: str, params: Mapping[str, str], timeout: float, header
     headers: 요청 헤더 (예: 헤더로 인증키를 받는 KRX Open API의 AUTH_KEY).
     응답 하나에 timeout × TOTAL_TIMEOUT_FACTOR초를 넘기면 TimeoutError (OSError라 위에서 네트워크 오류로 다시 시도)."""
     full = f"{url}?{urllib.parse.urlencode(params)}" if params else url
-    req = urllib.request.Request(full, headers={"User-Agent": "quant-finance-v3-collector", **dict(headers or {})})
+    req = urllib.request.Request(full, headers={"User-Agent": USER_AGENT, **dict(headers or {})})
     deadline = time.monotonic() + timeout * TOTAL_TIMEOUT_FACTOR
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:

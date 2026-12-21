@@ -176,3 +176,26 @@ def test_trickling_response_hits_total_deadline(monkeypatch):
         assert _t.monotonic() - t0 < 5
     finally:
         srv.shutdown()
+
+
+def test_urllib_transport_sends_user_agent_with_contact_url(monkeypatch):
+    """EIA 방화벽은 연락용 URL이 없는 User-Agent를 막는다 (2026-12-21 확인)."""
+    import collectors.base_client as bc
+
+    seen = {}
+
+    class Resp:
+        status, headers = 200, {}
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def read1(self, n): return b""
+
+    def fake_urlopen(req, timeout):
+        seen.update(req.header_items())
+        return Resp()
+
+    monkeypatch.setattr(bc.urllib.request, "urlopen", fake_urlopen)
+    bc.urllib_transport("https://api.example.invalid/x", {"a": "1"}, timeout=1)
+    assert seen["User-agent"] == bc.USER_AGENT and "+https://github.com/" in bc.USER_AGENT
+    bc.urllib_transport("https://api.example.invalid/x", {}, timeout=1, headers={"User-Agent": "custom"})
+    assert seen["User-agent"] == "custom"                    # 호출하는 쪽이 정하면 그 값을 쓴다
