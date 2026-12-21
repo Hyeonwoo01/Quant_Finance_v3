@@ -13616,6 +13616,22 @@
    "rcept_dt": "20261215",
    "report_nm": "[기재정정]반기보고서 (2026.06)",
    "reprt_code": "11012"
+  },
+  "20261221000261": {
+   "bsns_year": 2026,
+   "cfs_checked": true,
+   "corp_code": "00153861",
+   "corp_name": "태영건설",
+   "done_at_utc": "2026-12-21T20:00:54.852172+00:00",
+   "fs_divs": [
+    "OFS",
+    "CFS"
+   ],
+   "kind": "분기보고서",
+   "period_end": "2026-09-30",
+   "rcept_dt": "20261221",
+   "report_nm": "[기재정정]분기보고서 (2026.09)",
+   "reprt_code": "11014"
   }
  },
  "gave_up": {

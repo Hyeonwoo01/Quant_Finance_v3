@@ -6808,6 +6808,14 @@
    "geography": "NO_GEOGRAPHY",
    "segment": "OK",
    "values": 10
+  },
+  "20261221000261": {
+   "corp_code": "00153861",
+   "corp_name": "태영건설",
+   "done_at_utc": "2026-12-21T20:01:58.064797+00:00",
+   "geography": "OK",
+   "segment": "NO_SEGMENT_TABLE",
+   "values": 2
   }
  },
  "gave_up": {
