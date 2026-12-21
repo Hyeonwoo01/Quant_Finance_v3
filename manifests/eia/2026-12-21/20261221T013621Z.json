@@ -1,0 +1,29 @@
+{
+  "code_version": "b3c109cc24bc76e4964658fec51bc8c0968a3d47",
+  "contract_id": "eia_v1",
+  "counts": {},
+  "errors": [
+    "WCESTUS1: RequestFailed: https://api.eia.gov/v2/petroleum/stoc/wstk/data/ {'api_key': '***', 'frequency': 'weekly', 'data[0]': 'value', 'facets[series][]': 'WCESTUS1', 'start': '2026-06-22', 'sort[0][column]': 'period', 'sort[0][direction]': 'desc', 'length': '500'}: HTTP 403",
+    "NW2_EPG0_SWO_R48_BCF: RequestFailed: https://api.eia.gov/v2/natural-gas/stor/wkly/data/ {'api_key': '***', 'frequency': 'weekly', 'data[0]': 'value', 'facets[series][]': 'NW2_EPG0_SWO_R48_BCF', 'start': '2026-06-22', 'sort[0][column]': 'period', 'sort[0][direction]': 'desc', 'length': '500'}: HTTP 4"
+  ],
+  "finished_at_utc": "2026-12-21T01:36:40.617919+00:00",
+  "permission": {
+    "approval_status": "approved_for_redistribution",
+    "attribution_required": true,
+    "license_url": "https://www.eia.gov/about/copyrights_reuse.php",
+    "permission_reference": "EIA Copyrights and Reuse + API Terms of Service, 2026-11-09 원문 확인"
+  },
+  "requests": [],
+  "run_id": "20261221T013621Z",
+  "schema_version": "manifest-1",
+  "source_id": "eia",
+  "started_at_utc": "2026-12-21T01:36:39.981727+00:00",
+  "status": "failed",
+  "target": {
+    "series": [
+      "WCESTUS1",
+      "NW2_EPG0_SWO_R48_BCF"
+    ]
+  },
+  "warnings": []
+}
