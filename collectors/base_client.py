@@ -180,6 +180,17 @@ class BaseClient:
             text = text.replace(v, REDACTED)
         return text
 
+    def _error_excerpt(self, body, send: Mapping[str, str], limit: int = 200) -> str:
+        """오류 응답 본문 앞부분 (공급자의 오류 코드로 원인을 가리려고). 비밀 값은 지우고 한 줄로 줄인다."""
+        if not body:
+            return ""
+        text = body.decode("utf-8", "replace") if isinstance(body, (bytes, bytearray)) else str(body)
+        for k, v in send.items():
+            if k.lower() in self.secret_params and v:
+                text = text.replace(v, REDACTED)
+        text = " ".join(self.scrub(text).split())[:limit]
+        return f" — 응답: {text}" if text else ""
+
     def _backoff(self, attempt: int) -> float:
         """full jitter: 0 ~ min(cap, base·2^(attempt−1)) 사이 무작위."""
         return self.rng.uniform(0, min(self.backoff_cap, self.backoff_base * 2 ** (attempt - 1)))
@@ -207,7 +218,7 @@ class BaseClient:
                 headers = dict(headers or {})
                 if status not in RETRYABLE_STATUS:
                     if status >= 400:
-                        raise RequestFailed(f"{shown_url} {shown}: HTTP {status}", status, attempt)
+                        raise RequestFailed(f"{shown_url} {shown}: HTTP {status}{self._error_excerpt(body, send)}", status, attempt)
                     return HttpResponse(shown_url, shown, status, body, headers, attempt, requested_at, self.now())
                 reason = f"HTTP {status}"
             if attempt > self.max_retries:
