@@ -12,7 +12,8 @@
 체결 가능성은 정답과 따로 기록한다 (7-10: 예측 정확도와 투자 성과를 분리).
 - entry_no_trade: D에 거래가 없음 (거래정지 등) → 진입 불가
 - entry_limit_up: D 시가가 상한가 → 매수 체결을 보장할 수 없음 (보수적 가정: 미체결)
-- exit_no_trade: D+h에 거래가 없음 → 그 가격에 청산 불가
+- exit_no_trade: D+h에 거래가 없음 → 그 가격에 청산 불가. 시가가 없어 ret은 비고, 포트폴리오 평가용으로 정지 중 종가
+  (마지막 거래 가격)로 잰 ret_mark를 따로 둔다
 - exit_limit_down: D+h 시가가 하한가 → 매도 체결을 보장할 수 없음
 - no_exit_row: D+h에 그 종목 행이 없음 (상장폐지 등). 정답을 비워 두고 사유를 남긴다 — 버리지 않는다 (생존편향)
 """
@@ -52,7 +53,8 @@ def build_targets(panel: pd.DataFrame, horizons=(1, 5, 21), *, limit_method: str
     """패널(feature_store.price_panel) → 판단 세션 D·종목마다 h세션 시가→시가 수익률과 체결 가능성.
 
     열: date(D), code, h, entry_open, exit_date, exit_open, ret, dir, entry_gap, action_in_window, label_available_at,
-        entry_no_trade, entry_limit_up, exit_no_trade, exit_limit_down, no_exit_row, tradable
+        entry_no_trade, entry_limit_up, exit_no_trade, exit_limit_down, no_exit_row, tradable,
+        ret_mark (D나 D+h에 시가가 없을 때 그날 종가로 잰 수익률), ret_delist (D+h에 행이 없을 때 마지막 종가로 잰 수익률)
     시세 값이 들어 있으므로 비공개 저장소 밖으로 내보내지 않는다."""
     df = panel.sort_values(["code", "date"]).reset_index(drop=True).copy()
     df[["limit_down", "limit_up"]] = _limits(df, limit_method)
@@ -89,6 +91,10 @@ def build_targets(panel: pd.DataFrame, horizons=(1, 5, 21), *, limit_method: str
         t["exit_limit_down"] = (ex["open"].values <= ex["limit_down"].values) & (ex["open"].values > 0)
         t["tradable"] = ~(t["entry_no_trade"] | t["entry_limit_up"] | t["exit_no_trade"] | t["exit_limit_down"]
                           | t["no_exit_row"]) & t["ret"].notna()
+        # 거래정지로 시가가 없으면 그날 종가(정지 중에는 마지막 거래 가격)로 잰 평가 수익률. ret(시가→시가)은 바꾸지 않는다
+        entry_px = t["entry_open"].fillna(df["close"].where(df["close"] > 0))
+        exit_px = t["exit_open"].fillna(pd.Series(ex["close"].where(ex["close"] > 0).values, index=df.index))
+        t["ret_mark"] = (exit_px / (entry_px * growth) - 1).where(t["ret"].isna() & ~t["no_exit_row"])
         t["ret_delist"] = np.nan
         nx = t.index[t["no_exit_row"] & t["entry_open"].notna()]
         if len(nx):                       # 청산일에 행이 없으면(상장폐지 등) 청산일 전 마지막 종가로 계산한 수익률

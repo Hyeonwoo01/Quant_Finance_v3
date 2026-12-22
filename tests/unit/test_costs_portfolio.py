@@ -37,7 +37,8 @@ def pred_frame():
             rows.append({"date": d, "code": c, "score": float(i if d.day == 2 else (i if c != "c27" else -1)),
                          "ret": 0.02 if c in codes_up else 0.0, "entry_open": 10_000.0, "market": "KOSPI",
                          "entry_no_trade": False, "entry_limit_up": False, "exit_no_trade": False, "exit_limit_down": False,
-                         "no_exit_row": False, "ret_delist": np.nan, "log_adv_21": np.log(1e12)})
+                         "no_exit_row": False, "ret_delist": np.nan, "ret_mark": np.nan,
+                         "log_adv_21": np.log(1e12)})
     return pd.DataFrame(rows)
 
 
@@ -77,6 +78,29 @@ def test_delisted_return_uses_last_close():
     last = panel[panel.code == "C"].iloc[-1]
     assert c["ret_delist"] == pytest.approx(last["close"] / c["entry_open"] - 1, rel=1e-9)   # C는 기업행위 없음
     assert t.loc[~t.no_exit_row, "ret_delist"].isna().all()
+
+
+def test_halted_at_exit_is_marked_at_last_close():
+    """보유 중 떨어진 뒤 청산일에 거래정지면 그 손실을 센다 (0%로 두지 않는다)."""
+    panel, days = make_panel()                                                 # B: 12번째 날 거래정지 (시가 0, 종가 = 전일 종가)
+    t = build_targets(panel, horizons=(5,)).set_index(["code", "date"])
+    b = panel[panel.code == "B"].set_index("date")
+    halted_exit = t.loc[("B", days[7])]
+    assert halted_exit["exit_no_trade"] and np.isnan(halted_exit["ret"])          # 타깃 정의(시가→시가)는 그대로 비어 있음
+    assert halted_exit["ret_mark"] == pytest.approx(b.loc[days[12], "close"] / b.loc[days[7], "open"] - 1, rel=1e-9)
+    halted_entry = t.loc[("B", days[12])]                                      # 이미 들고 있던 종목이 판단일에 정지
+    assert halted_entry["ret_mark"] == pytest.approx(b.loc[days[17], "open"] / b.loc[days[12], "close"] - 1, rel=1e-9)
+    assert t.loc[t["ret"].notna() | t["no_exit_row"], "ret_mark"].isna().all()     # 시가가 있거나 상장폐지면 쓰지 않음
+
+    p = pred_frame()
+    first = p["date"] == p["date"].min()
+    p.loc[first & (p["code"] == "c27"), ["exit_no_trade", "ret", "ret_mark"]] = [True, np.nan, -0.5]
+    sc = CostScenario("t", commission=0.0, slippage_ticks=0.0, max_participation=1.0)
+    r = long_only(p, h=5, scenario=sc).iloc[0]
+    assert r["gross"] == pytest.approx((0.02 + 0.02 - 0.5) / 3, rel=1e-6) and r["exit_issue"] == 1
+    assert r["bench"] == pytest.approx((0.02 + 0.02 - 0.5) / 30, rel=1e-6)         # 기준도 같은 방식
+    with pytest.raises(KeyError, match="ret_mark"):                            # 열이 빠지면 0%로 두지 않고 멈춘다
+        long_only(p.drop(columns="ret_mark"), h=5, scenario=sc)
 
 
 def test_regime_buckets_use_only_past():

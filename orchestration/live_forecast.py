@@ -38,7 +38,8 @@ from feature_store.price_panel import load_price_panel
 KST = ZoneInfo("Asia/Seoul")
 START = date(2010, 1, 1)
 H = 21
-LIQUIDITY_PCT, MIN_HISTORY, EMBARGO = 0.2, 252, 5
+LIQUIDITY_PCT, MIN_HISTORY = 0.2, 252
+EMBARGO = 5                  # 판단일 수. Vault 평가와 같은 H1·H2의 고정값이다. 바꾸면 새 모델이므로 model_id를 새로 붙인다
 MODELS = (("H1_ens_price_v1", ("ridge", "gbm")), ("H2_mlp_price_v1", ("mlp",)))
 FRESH_SHARE = 0.9            # 유니버스 중 D−2 종가를 가진 비율이 이보다 낮으면 기록하지 않음
 TOP = 0.1
