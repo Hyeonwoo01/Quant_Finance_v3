@@ -17,6 +17,7 @@ from orchestration.krx_daily import KrxRun, fsc_source, krx_check, krx_probe, kr
 from storage.visibility import PRIVATE_MARKER
 from tests.unit.test_fsc_krx import Fake as FakeFsc
 from tests.unit.test_fsc_krx import client as fsc_client
+from tests.unit.test_fsc_krx import row as fsc_row
 
 UTC = timezone.utc
 KEY = "KRXKEY-abc123"
@@ -181,4 +182,22 @@ def test_compare_sources_reports_rates_without_values(private_dir):
     assert res["match_rate"]["close"] == 0.5 and res["match_rate"]["volume"] == 1.0
     text = compare_prices.summary(res)
     assert "close" in text and "50.0000%" in text and "71000" not in text and "210500" not in text
-    assert compare_prices.short_code("KR7005930003") == "005930" and compare_prices.short_code("A005930") == "005930"
+    assert res["no_code"] == 0 and "단축코드가 없어" not in text
+
+
+def test_compare_matches_preferred_stock_by_short_code_not_isin(private_dir):
+    """우선주는 ISIN 가운데 자리와 단축코드가 다르다 (삼성전자우 KR7005931001 ↔ 005935). 단축코드가 비어도 ISIN에서 만들어 내지 않는다."""
+    clock, day = Clock(NOW), date(2026, 11, 9)
+    fsc = FakeFsc()
+    fsc.days["20261109"] = [fsc_row("KR7005931001", "005935", "삼성전자우", 60000),
+                            fsc_row("KR7005381009", "", "현대차우", 150000)]            # 단축코드가 빈 행
+    KrxRun(fsc_source(fsc_client(fsc, clock)), private_dir, now=clock, version="t").run([day])
+    krx = FakeKrx()
+    krx.data[("stk_bydd_trd", "20261109")] = [krx_row("005935", "삼성전자우", 60000),
+                                              krx_row("005385", "현대차우", 150000)]
+    krx.data[("ksq_bydd_trd", "20261109")] = [krx_row("005381", "엉뚱한 종목", 1000, market="KOSDAQ")]
+    KrxRun(krx_source(kclient(krx, clock)), private_dir, now=clock, version="t").run([day])
+    res = compare_prices.compare(private_dir, "fsc", "krx")
+    assert res["pairs"] == 1 and res["match_rate"]["close"] == 1.0                    # 005935끼리만 짝지어짐
+    assert res["no_code"] == 1 and res["only_fsc"] == 0 and res["only_krx"] == 2      # 코드 없는 행은 추측하지 않고 센다
+    assert "단축코드가 없어 대조에서 뺌 1건" in compare_prices.summary(res)

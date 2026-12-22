@@ -84,7 +84,7 @@ def _day_latest(path: Path, series_id: str, as_of: Optional[pd.Timestamp], contr
     return t, {e: (k[0], i) for e, (k, i) in best.items()}
 
 
-def _code(entity_id: str, attrs: dict) -> str:
+def short_code(entity_id: str, attrs: dict) -> str:
     """종목 단축코드 6자리. KRX 레코드는 'KRX:005930', 금융위 레코드는 ISIN이라 부가 정보의 단축코드(srtnCd)를 쓴다
     (ISIN 가운데 자리는 우선주에서 단축코드와 다르다: 삼성전자우 KR7005931001 ↔ 005935)."""
     if entity_id.startswith("KRX:"):
@@ -124,7 +124,7 @@ def _day_frame(price_path: Path, base_path: Optional[Path], as_of, include_names
             a = max(a, ba)
         avail.append(a)
     day = pd.Timestamp(pt["observation_period_start"][0]) if ents else None
-    df = pd.DataFrame({"date": day, "code": [_code(e, keep[e]) for e in ents], "market": market, **rows,
+    df = pd.DataFrame({"date": day, "code": [short_code(e, keep[e]) for e in ents], "market": market, **rows,
                        "bt_available_at": pd.to_datetime(avail, utc=True) if avail else pd.Series(dtype="datetime64[ns, UTC]")})
     if include_names:
         df["name"] = name

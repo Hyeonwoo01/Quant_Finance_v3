@@ -15,33 +15,29 @@ from pathlib import Path
 from collectors.fsc_krx import SERIES_PRICE
 from collectors.krx_openapi import SERIES_KRX_PRICE
 from core.source_registry import default_registry
+from feature_store.price_panel import short_code
 from storage.pit_store import PITFileStore
 
 SERIES = {"fsc": SERIES_PRICE, "krx": SERIES_KRX_PRICE}
 FIELDS = ("open", "high", "low", "close", "volume", "value", "shares", "mktcap")
 
 
-def short_code(code: str) -> str:
-    """종목 단축코드(6자리). ISIN(KR7005930003)이면 4~9번째 글자, 'A005930' 같은 접두사는 뗀다."""
-    c = (code or "").strip()
-    if len(c) == 12 and c[:2].isalpha():
-        return c[3:9]
-    return c[-6:] if len(c) > 6 else c
-
-
 def _store(data_dir: Path) -> PITFileStore:
     return PITFileStore(data_dir, default_registry(), parquet_series=set(SERIES.values()))
 
 
-def load_day(data_dir: Path, series: str, day: str) -> dict:
-    """그날 파일의 종목별 최신 값 {단축코드: {field: value}} (같은 관측값의 여러 버전 중 마지막에 받은 것)."""
-    out, when = {}, {}
+def load_day(data_dir: Path, series: str, day: str) -> tuple[dict, int]:
+    """그날 파일의 종목별 최신 값 {단축코드: {field: value}} (같은 관측값의 여러 버전 중 마지막에 받은 것)과
+    단축코드가 없어 뺀 종목 수. ISIN에서 코드를 만들어 내지 않는다 (우선주는 달라서 다른 종목과 짝지어질 수 있다)."""
+    out, when, no_code = {}, {}, set()
     for r in _store(data_dir).iter_records(parts=[(series, day)]):
-        attrs = json.loads(r.attributes or "{}")
-        code = short_code(attrs.get("srtnCd") or attrs.get("code") or r.entity_id.split(":")[-1])
+        code = short_code(r.entity_id, json.loads(r.attributes or "{}"))
+        if not code:
+            no_code.add(r.entity_id)
+            continue
         if code not in when or r.ingested_at_utc >= when[code]:
             out[code], when[code] = json.loads(r.value), r.ingested_at_utc
-    return out
+    return out, len(no_code)
 
 
 def _days(data_dir: Path, series: str) -> set:
@@ -53,10 +49,11 @@ def compare(data_dir, a: str = "fsc", b: str = "krx", last: int = 20) -> dict:
     data_dir = Path(data_dir)
     days_a, days_b = _days(data_dir, SERIES[a]), _days(data_dir, SERIES[b])
     days = sorted(days_a & days_b)[-last:] if last else sorted(days_a & days_b)
-    match, total, only_a, only_b, both = Counter(), Counter(), 0, 0, 0
+    match, total, only_a, only_b, both, no_code = Counter(), Counter(), 0, 0, 0, 0
     worst = Counter()
     for d in days:
-        va, vb = load_day(data_dir, SERIES[a], d), load_day(data_dir, SERIES[b], d)
+        (va, na), (vb, nb) = load_day(data_dir, SERIES[a], d), load_day(data_dir, SERIES[b], d)
+        no_code += na + nb
         only_a += len(va.keys() - vb.keys())
         only_b += len(vb.keys() - va.keys())
         for code in va.keys() & vb.keys():
@@ -72,7 +69,7 @@ def compare(data_dir, a: str = "fsc", b: str = "krx", last: int = 20) -> dict:
                     worst[f] += 1
     rates = {f: (match[f] / total[f]) if total[f] else None for f in FIELDS}
     return {"a": a, "b": b, "days": len(days), "first": days[0] if days else None, "last": days[-1] if days else None,
-            "pairs": both, f"only_{a}": only_a, f"only_{b}": only_b, "match_rate": rates,
+            "pairs": both, f"only_{a}": only_a, f"only_{b}": only_b, "no_code": no_code, "match_rate": rates,
             "mismatches": dict(worst)}
 
 
@@ -81,6 +78,8 @@ def summary(res: dict) -> str:
         return f"{res['a']}·{res['b']} 둘 다 있는 기준일이 없음"
     lines = [f"공급원 대조 {res['a']} vs {res['b']}: 기준일 {res['days']}일 ({res['first']} ~ {res['last']}), "
              f"같은 종목 {res['pairs']:,}쌍, {res['a']}에만 {res[f'only_' + res['a']]:,} · {res['b']}에만 {res[f'only_' + res['b']]:,}"]
+    if res["no_code"]:
+        lines.append(f"  단축코드가 없어 대조에서 뺌 {res['no_code']:,}건")
     for f in FIELDS:
         r = res["match_rate"][f]
         lines.append(f"  {f:7s} 일치율 {'—' if r is None else f'{r:.4%}'} (불일치 {res['mismatches'].get(f, 0):,}건)")
