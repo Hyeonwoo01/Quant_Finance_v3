@@ -1,5 +1,6 @@
 """실전 예측 기록: 그달 첫 거래일만, D 09:00 전에만, D−2 종가가 없으면 기록 안 함, 정산과 요약. 합성 데이터."""
 from datetime import date, datetime, timezone
+from pathlib import Path
 
 import pandas as pd
 import pytest
@@ -52,6 +53,54 @@ def test_forecast_records_once_before_open_and_settles(tmp_path):
     assert s["settled_dates"] == 1
     summ = lf.summary(ForecastLedger(tmp_path))
     assert set(summ["model"]) == {"H1_ens_price_v1", "H2_mlp_price_v1"} and summ["ic"].notna().all()
+
+
+def test_halted_and_delisted_stocks_stay_in_live_results(tmp_path):
+    """청산 전에 거래정지·상장폐지된 종목을 성적에서 빼면 손실이 사라진다. 진입일에 거래가 없던 종목만 뺀다."""
+    (tmp_path / PRIVATE_MARKER).write_text("private\n")
+    now = datetime(2020, 10, 30, 12, tzinfo=UTC)
+    lf.forecast(tmp_path, now, loader=upto("2020-10-30"), log=lambda s: None, clock=lambda: now)
+    ledger = ForecastLedger(tmp_path)
+    m = "H1_ens_price_v1"
+    order = [f.ticker for f in sorted((f for f in ledger.forecasts() if f.model_id == m), key=lambda f: -f.rank_pct)]
+    halted, delisted, no_entry = order[:3]
+    entry, exit_ = pd.Timestamp("2020-11-02"), pd.Timestamp("2020-12-01")
+    p = PANEL[~((PANEL["code"] == delisted) & (PANEL["date"] >= "2020-11-16"))].copy()
+    stop = ((p["code"] == halted) & (p["date"] >= "2020-11-16")) | ((p["code"] == no_entry) & (p["date"] == entry))
+    p.loc[stop, ["open", "volume"]] = 0
+    settle = lambda t, day: lf.settle(tmp_path, t, loader=lambda d, s, e: p[p["date"] <= day], log=lambda s: None)
+    # 청산일 자료는 받았지만 아직 정답을 쓸 수 없는 때: 상장폐지 종목만 먼저 정산하지 않는다
+    assert settle(datetime(2020, 12, 2, 6, tzinfo=UTC), "2020-12-02")["settled_dates"] == 0 and ledger.evaluations() == []
+    assert settle(datetime(2020, 12, 5, tzinfo=UTC), "2020-12-03")["settled_dates"] == 1
+    ev = {e["forecast_id"].split(":")[2]: e for e in ledger.evaluations() if f":{m}:" in e["forecast_id"]}
+    assert all(ev[c]["realized_return"] is None for c in (halted, delisted, no_entry))
+    o = p.set_index(["code", "date"])["open"]
+    c = p[p["date"] <= exit_].groupby("code")["close"].last()
+    for code in (halted, delisted):                                                # 마지막 가격으로 평가 (기업행위 없음)
+        assert ev[code]["marked_return"] == pytest.approx(c[code] / o[code, entry] - 1)
+    assert ev[no_entry]["marked_return"] is None and ev[no_entry]["flags"]["entry_no_trade"]
+    s = lf.summary(ledger).set_index("model").loc[m]
+    assert (s["n"], s["marked"], s["no_entry"], s["unsettled"]) == (len(order) - 1, 2, 1, 0)
+    r = pd.Series({k: e["marked_return"] if e["realized_return"] is None else e["realized_return"] for k, e in ev.items()},
+                  dtype=float).drop(no_entry)
+    top = [k for i, k in enumerate(order) if 1 - i / len(order) > 1 - lf.TOP and k != no_entry]
+    assert halted in top and s["top_minus_all"] == pytest.approx(r[top].mean() - r.mean())
+
+
+def test_missed_forecast_exits_nonzero(monkeypatch):
+    """기록하지 못한 채 성공으로 끝나면 워크플로가 초록이라 빠진 달을 모른다."""
+    def run(status, *extra):
+        monkeypatch.setattr(lf, "forecast", lambda data_dir: {"status": status})
+        return lf.main(["--forecast", *extra])
+    assert [run(s) for s in ("recorded", "already", "not_due", "stale", "late")] == [0, 0, 0, 0, 1]
+    assert run("stale", "--require-fresh") == 1 and run("recorded", "--require-fresh") == 0
+
+
+def test_workflow_steps_that_pipe_to_tee_use_pipefail():
+    """GitHub의 기본 셸에는 pipefail이 없어 "python … | tee"에서 python이 실패해도 단계가 성공한다."""
+    for p in (Path(__file__).parents[2] / ".github" / "workflows").glob("*.yml"):
+        s = p.read_text(encoding="utf-8")
+        assert "| tee" not in s or "shell: bash" in s, p.name
 
 
 def test_stale_data_or_not_due_records_nothing(tmp_path):

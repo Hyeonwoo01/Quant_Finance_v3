@@ -9,6 +9,7 @@
 - 이 코드는 공개 저장소의 Actions에서 돌고 그 로그는 공개다. 시세 값은 출력하지 않는다 (건수·필드 이름만).
 - 기준일(T)의 값은 다음 영업일 13:00 KST 이후에 온다. 매일 최근 며칠을 훑어 아직 받지 않은 날만 받는다
   (이미 받은 날은 부르지 않는다. 고쳐 받을 날은 --redo). 아직 안 온 날은 경고만 남기고 다음 실행이 다시 묻는다.
+  그 다음 기준일이 나올 때까지도 없으면 실패로 끝낸다.
 
 사용: python -m orchestration.krx_daily --data-dir private_data [--lookback-sessions 5]
       python -m orchestration.krx_daily --data-dir private_data --start 2024-01-02 --end 2024-12-30   (과거 채우기)
@@ -172,8 +173,7 @@ class KrxRun:
         src = self.source
         pages = self.client.prices(day)
         if not any(p.rows for p in pages):
-            m.count("not_yet")
-            m.warnings.append(f"{day}: 아직 자료 없음 (다음 실행에서 다시 물음)")
+            self._not_yet(day, "아직 자료 없음", m)
             return
         missing, unexpected = src.schema([r for p in pages if p.rows for r in p.rows])
         if missing:
@@ -183,8 +183,7 @@ class KrxRun:
             m.warnings.append(f"{day}: 새 필드 {list(unexpected)}")
         if not all(p.rows for p in pages):
             # 일부 시장만 나왔다. 저장하면 예약 수집이 그날을 '이미 받은 날'로 건너뛰어 나머지 시장이 영영 빠진다
-            m.count("not_yet")
-            m.warnings.append(f"{day}: 일부 시장만 자료 있음 — 저장하지 않고 다음 실행에서 다시 물음")
+            self._not_yet(day, "일부 시장만 자료 있어 저장하지 않음", m)
             return
         store = self.pit.load(parts=[(sid, f"{day:%Y-%m-%d}") for sid in (src.series_id, *(x for x, _ in src.extra))])
         for p in pages:                               # 페이지마다 그 페이지의 원본 해시로 레코드를 만든다
@@ -207,6 +206,16 @@ class KrxRun:
             for sid, to_records in src.extra:
                 self._append_extra(sid, to_records, p.rows, day, ref.sha256, self.now(), store, m)
         m.count("days")
+
+    def _not_yet(self, day: date, reason: str, m: BatchManifest) -> None:
+        """자료가 없는 날. 제때보다 조금 늦은 것은 경고로 두고, 그 다음 기준일이 나올 때까지도 없으면 오류로 남긴다.
+        경고로만 두면 공급이 끊겨도 수집이 계속 성공으로 보인다 (KRX 종료 뒤에는 금융위원회가 유일한 공급원)."""
+        m.count("not_yet")
+        if day < last_published(self.now()):
+            m.count("overdue")
+            m.errors.append(f"{day}: {reason} — 다음 기준일이 나올 때가 지나도록 없음 (공급 중단·지연이거나 달력에 빠진 휴장일)")
+        else:
+            m.warnings.append(f"{day}: {reason} (다음 실행에서 다시 물음)")
 
     def _append_extra(self, sid, to_records, rows, day, raw_sha, ingested_at, store, m) -> None:
         recs, counts = to_records(rows, day, contract_id=self.source.contract.contract_id, raw_sha=raw_sha,
@@ -510,7 +519,7 @@ def main(argv=None) -> int:
     for e in m.errors[:20]:
         print(f"  오류: {e}")
     print(f"호출 {client.budget.used}회 / 상한 {client.budget.max_calls}회")
-    return 1 if m.status == "failed" else 0
+    return 1 if m.status == "failed" or m.counts.get("overdue") else 0      # 다른 날을 받았어도 밀린 날이 있으면 실패
 
 
 if __name__ == "__main__":

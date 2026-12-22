@@ -22,7 +22,8 @@ from evaluation.costs import SCENARIOS, CostScenario, sell_tax, slippage
 VERSION = "long_only_v2"
 
 
-def _realized(df: pd.DataFrame) -> pd.Series:
+def outcome_return(df: pd.DataFrame) -> pd.Series:
+    """들고 있던 종목의 실제 손익: 시가→시가, 거래정지면 마지막 거래 가격(ret_mark), 상장폐지면 마지막 종가, 그것도 없으면 −100%."""
     r = df["ret"].fillna(df["ret_mark"])
     nx = df["no_exit_row"].fillna(False).astype(bool)
     r[nx] = df.loc[nx, "ret_delist"].fillna(-1.0)
@@ -53,7 +54,7 @@ def long_only(pred: pd.DataFrame, *, h: int, top: float = 0.1, keep: float = Non
         frac = np.where(fillable, np.minimum(1.0, cap), 0.0)
         frac = np.where(was_held, 1.0, frac)            # 이미 들고 있는 종목은 새로 살 필요가 없다
         w = pd.Series(w_target * frac, index=pick["code"].values)
-        r = _realized(pick).to_numpy(dtype=float)
+        r = outcome_return(pick).to_numpy(dtype=float)
         r = np.where(np.isfinite(r), r, 0.0)
         gross = float((w.values * r).sum())
         # 비용: 직전 보유(청산 시점 비중)와의 차이만 거래한다
@@ -70,7 +71,7 @@ def long_only(pred: pd.DataFrame, *, h: int, top: float = 0.1, keep: float = Non
         # 이번 보유의 청산은 다음 판단일에 계산한다: 끝까지 들고 가는 비중 = w × (1 + r)을 정규화하지 않고 그대로 둔다
         prev = pd.Series(w.values * (1 + r), index=w.index) / max(1.0 + gross, 1e-9)
         bench_pool = g[~(g["entry_no_trade"].fillna(True).astype(bool) | g["entry_limit_up"].fillna(False).astype(bool))]
-        bench = float(np.nanmean(np.where(np.isfinite(_realized(bench_pool)), _realized(bench_pool), np.nan)))
+        bench = float(np.nanmean(np.where(np.isfinite(outcome_return(bench_pool)), outcome_return(bench_pool), np.nan)))
         net = gross - entry_cost - exit_cost
         rows.append({"date": d, "n": n, "filled": float(frac.mean()), "cash": float(1 - w.sum()), "gross": gross,
                      "cost": entry_cost + exit_cost, "net": net, "bench": bench, "excess": net - bench,

@@ -5,6 +5,7 @@
 - **소급 기록 금지:** 예측을 만든 시각이 data_cutoff 다음 세션 시작(09:00 KST) 이후면 기록하지 않는다.
 - **정산 (TradingAgents의 판단 기록 정산과 같은 생각):** 보유 기간이 지나 정답을 쓸 수 있게 된 예측만 정산한다.
   체결은 모두 SIMULATED(백테스터 가정)이고, 예측 정확도(타깃 실현값)와 체결 결과를 따로 적는다.
+  거래정지·상장폐지로 실현값이 없으면 백테스트와 같은 규칙의 평가 손익(marked_return)을 남긴다.
 - **회고 (failure_attribution):** 크게 틀린 예측에 원인 후보를 데이터로 계산해 남긴다 — 시장 전체 움직임,
   시장 대비 초과수익, 진입 갭, 보유 중 기업행위, 가격제한폭 도달, 확률 과대평가. 회고 문장은 규칙으로 만든다.
   KRX 시세는 외부 LLM에 넣을 수 없기 때문이다 (약관 제11조 ②, 계약 llm_input_allowed=False).
@@ -22,6 +23,7 @@ import pandas as pd
 
 from core.calendar_align import KR_VENUE, calendar, next_session_after
 from core.data_contracts import PermissionDenied
+from evaluation.portfolio_eval import outcome_return
 from storage.visibility import is_private_store
 
 UTC = timezone.utc
@@ -60,6 +62,7 @@ class ForecastEvaluation:
     entry_price: Optional[float] = None
     exit_price: Optional[float] = None
     realized_return: Optional[float] = None         # 타깃 정의의 실현값 (정확도 평가용, 체결과 무관)
+    marked_return: Optional[float] = None           # 거래정지·상장폐지로 실현값이 없을 때의 평가 손익 (portfolio_eval.outcome_return)
     return_gross: Optional[float] = None            # 체결됐다고 볼 수 있을 때만
     return_net: Optional[float] = None              # 비용 모델 전까지 None
     cost_breakdown: Optional[dict] = None
@@ -168,8 +171,10 @@ class ForecastLedger:
                overconfident: float = 0.65) -> list:
         """정답을 쓸 수 있게 된 예측을 정산한다. targets: evaluation.targets.build_targets 결과 (+ 시장 평균 계산용)."""
         self._guard()
-        t = targets.set_index(["code", "date", "h"])
+        t = targets.assign(outcome=outcome_return(targets)).set_index(["code", "date", "h"])
         market = targets.groupby(["date", "h"])["ret"].mean()
+        # 상장폐지 종목은 청산일 행이 없어 자기 가용 시각이 없다. 같은 판단의 다른 종목과 함께 정산한다
+        label_at = targets.groupby(["date", "h"])["label_available_at"].max()
         now = pd.Timestamp(now_utc)
         out = []
         for f in self.pending():
@@ -179,9 +184,8 @@ class ForecastLedger:
             if k not in t.index:
                 continue                                    # 아직 청산 세션 전이거나 자료 없음 → PENDING
             row = t.loc[k]
-            if pd.isna(row["label_available_at"]) and not row["no_exit_row"]:
-                continue
-            if not pd.isna(row["label_available_at"]) and pd.Timestamp(row["label_available_at"]) > now:
+            lab = label_at[k[1:]] if row["no_exit_row"] else row["label_available_at"]
+            if pd.isna(lab) or pd.Timestamp(lab) > now:
                 continue                                    # 정답을 아직 쓸 수 없음
             ev = self._evaluate(f, row, market.get((d, f.holding_period_sessions)), now_utc, miss_sigma, overconfident)
             self._append("evaluations", now_utc, _json(ev))
@@ -203,6 +207,8 @@ class ForecastLedger:
                 fill = "NOT_FILLED"                          # 보수적 체결 가정 (8-2)
             else:
                 fill = "FILLED"
+        # 진입일에 거래가 없던 종목은 살 수 없었으므로 평가 손익도 없다
+        marked = None if ret is not None or flags["entry_no_trade"] else float(row["outcome"])
         attribution = None
         if ret is not None:
             attribution = attribute(f, ret, market_ret, row, miss_sigma, overconfident)
@@ -211,7 +217,7 @@ class ForecastLedger:
             forecast_id=f.forecast_id, evaluated_at_utc=now_utc, fill_type="SIMULATED", fill_status=fill,
             evaluation_status=status, entry_price=None if pd.isna(row["entry_open"]) else float(row["entry_open"]),
             exit_price=None if pd.isna(row["exit_open"]) else float(row["exit_open"]), realized_return=ret,
-            return_gross=ret if fill == "FILLED" else None, return_net=None,
+            marked_return=marked, return_gross=ret if fill == "FILLED" else None, return_net=None,
             cost_breakdown={"model": "미정 (가이드 8-3·8-4)"},
             label_available_at_utc=None if pd.isna(lab) else pd.Timestamp(lab).to_pydatetime(), flags=flags,
             failure_attribution=attribution)
