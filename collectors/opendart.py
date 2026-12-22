@@ -87,8 +87,8 @@ class OpenDartClient:
             raise OpenDartError(result.status, str(data.get("message", "")), endpoint)
         return result
 
-    def list_filings(self, bgn: date, end: date, corp_cls: Optional[str],
-                     pblntf_ty: Optional[str] = None) -> tuple[list[ApiResult], Optional[str]]:
+    def list_filings(self, bgn: date, end: date, corp_cls: Optional[str], pblntf_ty: Optional[str] = None,
+                     detail_ty: Optional[str] = None) -> tuple[list[ApiResult], Optional[str]]:
         """접수일 bgn~end(포함) 공시의 모든 페이지. 반환: (페이지들, 완결성 문제 설명 또는 None).
 
         끝난 날짜만 묻는다 (오늘은 아직 공시가 들어오는 중이라 페이지가 밀릴 수 있다). 완결성이 깨져도 받은 페이지는
@@ -103,7 +103,9 @@ class OpenDartClient:
             if corp_cls:
                 params["corp_cls"] = corp_cls
             if pblntf_ty:
-                params["pblntf_ty"] = pblntf_ty            # A = 정기공시
+                params["pblntf_ty"] = pblntf_ty            # A = 정기공시, B = 주요사항보고, I = 거래소공시
+            if detail_ty:
+                params["pblntf_detail_ty"] = detail_ty     # I001 = 수시공시, I002 = 공정공시
             r = self.call("list.json", params)
             pages.append(r)
             if r.status == NO_DATA:
@@ -117,7 +119,7 @@ class OpenDartClient:
                              got_rows=sum(len(p.rows) for p in pages),
                              expected_pages=int(pages[0].data.get("total_page") or 1), got_pages=len(pages))
         except CollectorError as e:
-            return pages, f"list.json {corp_cls or pblntf_ty or ''} {bgn}~{end}: {e}"
+            return pages, f"list.json {corp_cls or detail_ty or pblntf_ty or ''} {bgn}~{end}: {e}"
         return pages, None
 
     def financial_statement(self, corp_code: str, bsns_year: int, reprt_code: str, fs_div: str) -> ApiResult:
@@ -185,18 +187,24 @@ class PeriodicReport:
         return not self.tags or "기재정정" in self.tags
 
 
-def parse_periodic(report_nm: str) -> Optional[PeriodicReport]:
+def split_tags(report_nm: str) -> tuple[str, tuple]:
+    """보고서명 → (꼬리표를 뗀 이름, 앞에 붙은 [기재정정]·[첨부추가] 같은 꼬리표)."""
     name, tags = (report_nm or "").strip(), []
     while (m := _TAG.match(name)):
         tags.append(m.group(1).strip())
         name = name[m.end():]
+    return name, tuple(tags)
+
+
+def parse_periodic(report_nm: str) -> Optional[PeriodicReport]:
+    name, tags = split_tags(report_nm)
     m = _PERIODIC.match(name)
     if not m:
         return None
     y, mo = int(m.group(2)), int(m.group(3))
     if not 1 <= mo <= 12:
         return None
-    return PeriodicReport(m.group(1), date(y, mo, _calendar.monthrange(y, mo)[1]), tuple(tags))
+    return PeriodicReport(m.group(1), date(y, mo, _calendar.monthrange(y, mo)[1]), tags)
 
 
 def fs_candidates(rep: PeriodicReport) -> list[tuple[int, str]]:

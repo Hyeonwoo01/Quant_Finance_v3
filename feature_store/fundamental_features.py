@@ -54,7 +54,7 @@ def load_fin_hist(public_dir, links: dict = None) -> pd.DataFrame:
             reprt_code = r.metric_id.split("|")[-1]              # "fin|11011" → 11011 (사업보고서)
             code = attrs.get("stock_code", "") or links.get(r.entity_id, "")
             row = {"corp_code": r.entity_id, "stock_code": code, "linked": not attrs.get("stock_code") and bool(code),
-                   "bsns_year": r.observation_period_start.year,
+                   "bsns_year": r.observation_period_start.year, "fs_div": v.get("fs_div"),
                    "reprt_code": reprt_code, "bt_available_at": pd.Timestamp(backtest_available_at(r))}
             for k, a in v["accounts"].items():
                 row[f"{k}_amt"], row[f"{k}_cum"], row[f"{k}_prev_cum"] = a.get("amt"), a.get("cum"), a.get("prev_cum")

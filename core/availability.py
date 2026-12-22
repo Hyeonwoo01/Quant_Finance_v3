@@ -17,7 +17,7 @@
 
 예외 BACKFILL_PROVIDER_TIME_SERIES: 과거 재무(dart_fin_hist)는 공급자 시각을 그 보고서의 **마지막 재무 변경일**
 (최초 제출·기재정정 중 가장 늦은 것)로 정해 두었다. 그래서 저장된 최신 값은 그 시각부터 실제로 공개돼 있던 값이다
-(정정 전 기간은 비워 둔다). 정기보고서 목록(dart_periodic_index)은 접수 사실이라 바뀌지 않는다.
+(정정 전 기간은 비워 둔다). 정기보고서 목록(dart_periodic_index)과 사건 공시(dart_events)는 접수 사실이라 바뀌지 않는다.
 """
 from datetime import datetime
 from typing import Optional
@@ -27,9 +27,9 @@ from core.pit_schema import PITRecord
 
 IMMUTABLE_MARKET_SERIES = frozenset({"krx_openapi_daily", "krx_openapi_base", "krx_daily_price", "fsc_krx_base"})
 # 과거 채우기로 받았지만 공급자 시각을 보수적으로 정한 시리즈 (collectors/opendart_history.py):
-# 정기보고서 목록(접수 사실은 바뀌지 않음)과, 마지막 재무 변경일 기준으로 가용 시각을 둔 과거 재무 값.
+# 정기보고서 목록·사건 공시(접수 사실은 바뀌지 않음)와, 마지막 재무 변경일 기준으로 가용 시각을 둔 과거 재무 값.
 # ECOS 금리 과거 채우기(collectors/ecos_history.py)도 발표 시각 규칙으로 공급자 시각을 정했다 (금리는 정정·재기준 없음).
-BACKFILL_PROVIDER_TIME_SERIES = frozenset({"dart_periodic_index", "dart_fin_hist", "bok_ecos_hist"})
+BACKFILL_PROVIDER_TIME_SERIES = frozenset({"dart_periodic_index", "dart_events", "dart_fin_hist", "bok_ecos_hist"})
 PROVIDER_TIME_SERIES = IMMUTABLE_MARKET_SERIES | BACKFILL_PROVIDER_TIME_SERIES
 
 
