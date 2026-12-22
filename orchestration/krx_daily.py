@@ -10,6 +10,8 @@
 - 기준일(T)의 값은 다음 영업일 13:00 KST 이후에 온다. 매일 최근 며칠을 훑어 아직 받지 않은 날만 받는다
   (이미 받은 날은 부르지 않는다. 고쳐 받을 날은 --redo). 아직 안 온 날은 경고만 남기고 다음 실행이 다시 묻는다.
   그 다음 기준일이 나올 때까지도 없으면 실패로 끝낸다.
+- 일부만 나온 날도 안 온 날로 다룬다. 저장하면 이미 받은 날로 건너뛰어 빠진 종목을 영영 받지 못한다. fsc는 코스피·코스닥이
+  다 있고 종목 수가 그 앞 저장일의 90%(MIN_STOCK_SHARE) 이상이어야 저장하고, krx는 시장마다 자료가 있어야 저장한다.
 
 사용: python -m orchestration.krx_daily --data-dir private_data [--lookback-sessions 5]
       python -m orchestration.krx_daily --data-dir private_data --start 2024-01-02 --end 2024-12-30   (과거 채우기)
@@ -53,6 +55,10 @@ PRICE_SERIES = frozenset({SERIES_PRICE, SERIES_BASE, SERIES_KRX_PRICE, SERIES_KR
 PUBLICATION_LOG = Path("state") / "krx_publication_log.jsonl"   # KRX 자료가 언제부터 있었는지 관측한 기록
 MARKET_DONE = time(15, 45)       # 정규장 마감(15:30) 뒤 여유
 MAX_DAYS = 260                   # 한 번 실행에 받는 기준일 수 상한 (과거 채우기를 여러 번에 나눔)
+# 종목 수가 그 앞 저장일의 이 비율에 못 미치면 덜 나온 날로 본다. 하루에는 몇 종목만 바뀌고(2026-11-09 ~ 12-18 최대 3개),
+# 저장일 사이가 벌어져도 한 해에 2% 넘게 준 적이 없어(2010 ~ 2026년 코스피·코스닥 연평균) 멀쩡한 날을 막지 않는다.
+# 분석에 쓰지 않는 코넥스(약 110개, 4%)만 빠진 날도 막지 않는다
+MIN_STOCK_SHARE = 0.9
 
 
 def published_sessions(now_utc: datetime, n: int) -> list[date]:
@@ -131,11 +137,12 @@ class PriceSource:
     schema: Callable
     error_cls: type
     extra: tuple = ()          # 같은 응답에서 함께 만드는 시리즈 ((series_id, to_records), ...)
+    required_markets: tuple = ()   # 하루치에 꼭 있어야 하는 시장 (비우면 확인 안 함: krx는 시장마다 페이지라 빈 페이지로 안다)
 
 
 def fsc_source(client: FscClient) -> PriceSource:
     return PriceSource("fsc", client, FSC_KRX_STOCK_PRICE, SERIES_PRICE, price_records, schema_problems, FscError,
-                       extra=((SERIES_BASE, fsc_krx.base_records),))
+                       extra=((SERIES_BASE, fsc_krx.base_records),), required_markets=fsc_krx.REQUIRED_MARKETS)
 
 
 def krx_source(client: KrxOpenApiClient) -> PriceSource:
@@ -175,7 +182,8 @@ class KrxRun:
         if not any(p.rows for p in pages):
             self._not_yet(day, "아직 자료 없음", m)
             return
-        missing, unexpected = src.schema([r for p in pages if p.rows for r in p.rows])
+        rows = [r for p in pages if p.rows for r in p.rows]
+        missing, unexpected = src.schema(rows)
         if missing:
             m.errors.append(f"{day}: 필수 필드 없음 {list(missing)}")
             return
@@ -184,6 +192,10 @@ class KrxRun:
         if not all(p.rows for p in pages):
             # 일부 시장만 나왔다. 저장하면 예약 수집이 그날을 '이미 받은 날'로 건너뛰어 나머지 시장이 영영 빠진다
             self._not_yet(day, "일부 시장만 자료 있어 저장하지 않음", m)
+            return
+        incomplete = self._incomplete(day, rows)      # 페이지가 시장 단위가 아닌 공급원은 행으로 같은 것을 확인한다
+        if incomplete:
+            self._not_yet(day, incomplete, m)
             return
         store = self.pit.load(parts=[(sid, f"{day:%Y-%m-%d}") for sid in (src.series_id, *(x for x, _ in src.extra))])
         for p in pages:                               # 페이지마다 그 페이지의 원본 해시로 레코드를 만든다
@@ -207,13 +219,41 @@ class KrxRun:
                 self._append_extra(sid, to_records, p.rows, day, ref.sha256, self.now(), store, m)
         m.count("days")
 
+    def _incomplete(self, day: date, rows: list) -> Optional[str]:
+        """일부만 나온 날이면 그 이유, 다 나왔으면 None. 받은 행이 아니라 저장될 종목을 센다
+        (해석 못 하는 행이 많아도 그만큼 빠진 채로 저장되므로)."""
+        src = self.source
+        if not src.required_markets:
+            return None
+        recs, counts = src.to_records(rows, day, contract_id=src.contract.contract_id, raw_sha="",   # 세기만 하고 버린다
+                                      ingested_at_utc=self.now(), latest=lambda key: None)
+        markets = {json.loads(r.attributes)["market"] for r in recs}
+        absent = [name for name in src.required_markets if name not in markets]
+        if absent:
+            why = f"{'·'.join(absent)} 종목이 없어"
+        else:
+            before = self._stocks_before(day)
+            if before is None or len(recs) >= MIN_STOCK_SHARE * before[1]:
+                return None
+            why = f"종목 {len(recs):,}개로 그 앞 저장일 {before[0]}({before[1]:,}개)의 {MIN_STOCK_SHARE:.0%}에 못 미쳐"
+        return f"{why} 저장하지 않음" + (f", 해석 못 한 행 {counts['bad_rows']:,}개" if counts["bad_rows"] else "")
+
+    def _stocks_before(self, day: date) -> Optional[tuple[str, int]]:
+        """그날보다 앞선 저장일 가운데 가장 가까운 날과 그날의 종목 수 (정정본은 세지 않음). 없으면 None.
+        가장 최근 저장일과 견주면 종목이 적던 해를 채울 때(2020년은 2026년의 약 85%) 멀쩡한 날을 막는다."""
+        sid = self.source.series_id
+        stored = [f.stem for f in self.pit._files([sid]) if f.stem < f"{day:%Y-%m-%d}"]
+        if not stored:
+            return None
+        return stored[-1], len({r.entity_id for r in self.pit.iter_records(parts=[(sid, stored[-1])])})
+
     def _not_yet(self, day: date, reason: str, m: BatchManifest) -> None:
-        """자료가 없는 날. 제때보다 조금 늦은 것은 경고로 두고, 그 다음 기준일이 나올 때까지도 없으면 오류로 남긴다.
+        """자료가 없거나 일부만 나온 날. 제때보다 조금 늦은 것은 경고로 두고, 그 다음 기준일이 나올 때까지도 그대로면 오류로 남긴다.
         경고로만 두면 공급이 끊겨도 수집이 계속 성공으로 보인다 (KRX 종료 뒤에는 금융위원회가 유일한 공급원)."""
         m.count("not_yet")
         if day < last_published(self.now()):
             m.count("overdue")
-            m.errors.append(f"{day}: {reason} — 다음 기준일이 나올 때가 지나도록 없음 (공급 중단·지연이거나 달력에 빠진 휴장일)")
+            m.errors.append(f"{day}: {reason} — 다음 기준일이 나올 때가 지나도록 그대로임 (공급 중단·지연이거나 달력에 빠진 휴장일)")
         else:
             m.warnings.append(f"{day}: {reason} (다음 실행에서 다시 물음)")
 
