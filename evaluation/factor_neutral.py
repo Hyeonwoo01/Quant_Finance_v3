@@ -61,6 +61,7 @@ LIQ, MOM = ("log_adv_21", "turnover_21"), ("mom_252_21", "mom_21")
 CONTROLS = {"size": (SIZE,), "vol": (VOL, VOL_SHORT), "size_vol": STYLE,
             "size_vol_liq": STYLE + LIQ, "size_vol_liq_mom": STYLE + LIQ + MOM}
 MAIN = "size_vol"                          # 판정에 쓰는 통제. 나머지는 참고
+PEERS = {"peer": CONTROLS[MAIN], "peer_size": CONTROLS["size"], "peer_vol": CONTROLS["vol"]}
 BINS = 10
 PLACEBO = "_sv"
 MODELS = tuple(name for _, name, _ in V.CANDIDATES)
@@ -126,7 +127,8 @@ def summarize_ic(t: pd.DataFrame) -> dict:
     for s, g in t.groupby("score"):
         out[s] = {"ic": _stat(g["ic"]), "neutral": _stat(g["neutral"]), "rest": _stat(g["rest"]),
                   "explained_share": float(1 - g["rest"].mean() / g["ic"].mean()), "score_r2": float(g["r2"].mean()),
-                  "neutral_by_year": {int(y): round(float(v), 4) for y, v in g.groupby(g["date"].dt.year)["neutral"].mean().items()},
+                  **{f"{k}_by_year": {int(y): round(float(v), 4) for y, v in g.groupby(g["date"].dt.year)[k].mean().items()}
+                     for k in ("ic", "neutral")},
                   "neutral_by_size": [round(float(g[f"neutral_size{q}"].mean()), 4) for q in range(1, 6)]}
     return out
 
@@ -134,16 +136,19 @@ def summarize_ic(t: pd.DataFrame) -> dict:
 # ---------- 포트폴리오 초과수익 나누기 ----------
 
 def style_benchmark(p: pd.DataFrame) -> tuple:
-    """모델과 상관없는 부분. (종목마다 손익 r, 시가총액·변동성이 비슷한 종목들의 평균 손익 peer, 두 변수의 백분위,
-    판단일마다 유니버스 평균과 요인 수익률). 평균은 모두 진입할 수 있는 종목으로 낸다 (portfolio_eval의 기준과 같음)."""
+    """모델과 상관없는 부분. (종목마다 시가총액·변동성이 비슷한 종목들의 평균 손익 peer와 두 변수의 백분위, 판단일마다
+    유니버스 평균과 요인 수익률). 평균은 모두 진입할 수 있는 종목으로 낸다 (portfolio_eval의 기준과 같음).
+    peer_size·peer_vol은 시가총액만, 변동성만 비슷한 종목들의 평균이다 (설명용)."""
     pct = p.groupby("date")[[SIZE, VOL]].rank(pct=True)
-    stocks = p[["date", "code"]].assign(r=portfolio_eval.outcome_return(p), size_pct=pct[SIZE], vol_pct=pct[VOL], peer=np.nan)
+    stocks = p[["date", "code"]].assign(r=portfolio_eval.outcome_return(p), size_pct=pct[SIZE], vol_pct=pct[VOL])
     pool = portfolio_eval.enterable(p) & np.isfinite(stocks["r"])
     factors = []
     for d, g in p.groupby("date"):
-        Z, ok = design(g, STYLE), pool[g.index].to_numpy()
+        ok = pool[g.index].to_numpy()
         x = stocks.loc[g.index[ok]]
-        stocks.loc[g.index, "peer"] = Z @ np.linalg.lstsq(Z[ok], x["r"].to_numpy(), rcond=None)[0]
+        for name, cols in PEERS.items():
+            Z = design(g, cols)
+            stocks.loc[g.index, name] = Z @ np.linalg.lstsq(Z[ok], x["r"].to_numpy(), rcond=None)[0]
         low_high = {c: x.loc[x[c] <= 0.3, "r"].mean() - x.loc[x[c] > 0.7, "r"].mean() for c in ("size_pct", "vol_pct")}
         factors.append({"date": d, "pool_mean": x["r"].mean(), "small_big": low_high["size_pct"], "low_high_vol": low_high["vol_pct"]})
     return stocks.drop(columns="r"), pd.DataFrame(factors)
@@ -153,7 +158,8 @@ def split_excess(res: pd.DataFrame, holdings: list, stocks: pd.DataFrame, factor
     """판단일마다 비용 후 초과수익 = style + cash_drag + selection − cost (정확히 더해진다)."""
     h = pd.concat(holdings).merge(stocks, on=["date", "code"], validate="1:1").merge(factors, on="date")
     w = h["w"]
-    parts = pd.DataFrame({"date": h["date"], "w": w, "style": w * (h["peer"] - h["pool_mean"]), "selection": w * (h["r"] - h["peer"]),
+    parts = pd.DataFrame({"date": h["date"], "w": w, "selection": w * (h["r"] - h["peer"]),
+                          **{k.replace("peer", "style"): w * (h[k] - h["pool_mean"]) for k in PEERS},
                           "size_pct": w * h["size_pct"], "vol_pct": w * h["vol_pct"]}).groupby("date").sum()
     parts[["size_pct", "vol_pct"]] = parts[["size_pct", "vol_pct"]].div(parts["w"], axis=0)
     out = res[["date", "cost", "net", "bench", "excess"]].merge(factors, on="date").merge(parts.reset_index(), on="date", validate="1:1")
@@ -180,10 +186,11 @@ def summarize_portfolio(x: pd.DataFrame) -> dict:
     """연 환산은 판단일 평균 × 12 (항목이 그대로 더해지게 복리로 계산하지 않는다)."""
     net_sel = _stat(x["selection"] - x["cost"])
     b, t = ols_nw(x["net"].to_numpy(), np.column_stack([np.ones(len(x)), x[["bench", "small_big", "low_high_vol"]]]))
-    return {**{k: float(x[k].mean() * PER_YEAR) for k in ("excess", "style", "cash_drag", "selection", "cost")},
+    year = (x["selection"] - x["cost"]).groupby(pd.to_datetime(x["date"]).dt.year).sum()
+    return {**{k: float(x[k].mean() * PER_YEAR) for k in ("excess", "style", "style_size", "style_vol", "cash_drag", "selection", "cost")},
             "excess_t": nw_t(x["excess"], 1), "style_t": nw_t(x["style"], 1), "selection_t": nw_t(x["selection"], 1),
             "selection_net": net_sel["mean"] * PER_YEAR, "selection_net_t": net_sel["t_nw"],
-            "selection_net_ci95": [v * PER_YEAR for v in net_sel["ci95"]],
+            "selection_net_ci95": [v * PER_YEAR for v in net_sel["ci95"]], "selection_net_by_year": {int(k): round(float(v), 4) for k, v in year.items()},
             "size_pct": float(x["size_pct"].mean()), "vol_pct": float(x["vol_pct"].mean()),
             "alpha": float(b[0] * PER_YEAR), "alpha_t": float(t[0]),
             "beta": dict(zip(("market", "small_big", "low_high_vol"), (float(v) for v in b[1:]))), "periods": len(x)}
@@ -276,6 +283,7 @@ def run(data_dir, *, loader=load_price_panel, first_test: date = FIRST_TEST, vau
             "first": str(p["date"].min().date()), "last": str(p["date"].max().date()), "dates": int(p["date"].nunique()),
             "ic": {c: summarize_ic(t) for c, t in tables.items()},
             "style_ic": {c: _stat(rank_ic(p, c)) for c in STYLE},             # 소형주·저변동성 효과 자체 (음수 = 작을수록 오름)
+            "factor_return": {k: _stat(benchmark[1][k] * PER_YEAR) for k in ("small_big", "low_high_vol")},
             "tilt": {m: {c: float(rank_ic(p, m, c).mean()) for c in STYLE} for m in MODELS},     # 점수와의 순위 상관
             "beyond_placebo": {m: {**{k: _stat(wide[k][m] - wide[k][m + PLACEBO]) for k in ("ic", "rest")},
                                    "excess": _stat(chosen[m]["excess"] - chosen[m + PLACEBO]["excess"])} for m in MODELS},
@@ -301,7 +309,8 @@ def report(out: dict) -> str:
         return f"{x['mean']:{fmt}} (t {x['t_nw']:.2f})"
     for name, v in n["periods"].items():
         lines.append(f"[{name}] 판단일 {v['dates']}개 ({v['first']} ~ {v['last']}) | 변수 자체의 IC: "
-                     + ", ".join(f"{c} {s(x)}" for c, x in v["style_ic"].items()))
+                     + ", ".join(f"{c} {s(x)}" for c, x in v["style_ic"].items()) + " | 상·하위 30% 수익률 차이(연): "
+                     + ", ".join(f"{k} {s(x, '+.1%')}" for k, x in v["factor_return"].items()))
         for m in MODELS:
             ic, pl, rec = v["ic"][MAIN][m], v["ic"][MAIN][m + PLACEBO], v["recorded_ic"][m]
             lo, hi = ic["neutral"]["ci95"]
@@ -314,6 +323,7 @@ def report(out: dict) -> str:
                          f"선택 {own['selection']:+.1%} | 원래 모델 − 점검용: IC {s(more['ic'])}, 나머지 {s(more['rest'])}, "
                          f"비용 후 초과 연 {more['excess']['mean'] * PER_YEAR:+.1%} (t {more['excess']['t_nw']:.2f})")
             lines.append("    통제별 뺀 뒤 IC: " + ", ".join(f"{c} {s(v['ic'][c][m]['neutral'])}" for c in CONTROLS))
+            lines.append(f"    연도별 원래 IC {ic['ic_by_year']}")
             lines.append(f"    연도별 뺀 뒤 IC {ic['neutral_by_year']}")
             lines.append(f"    시가총액 5분위별 뺀 뒤 IC (작은 종목부터) {ic['neutral_by_size']}")
             for sc, r in v["portfolio"][m].items():
@@ -325,6 +335,8 @@ def report(out: dict) -> str:
             r = v["portfolio"][m]["base"]
             lines.append(f"    보유 종목 평균 위치: 시가총액 백분위 {r['size_pct']:.0%}, 변동성 백분위 {r['vol_pct']:.0%} (50%가 유니버스 평균) | "
                          "회귀 계수 " + ", ".join(f"{k} {b:+.2f}" for k, b in r["beta"].items()))
+            lines.append(f"    [base] 스타일 몫: 시가총액만으로 {r['style_size']:+.1%}, 변동성만으로 {r['style_vol']:+.1%}, 함께 {r['style']:+.1%} | "
+                         f"연도별 선택 − 비용 {r['selection_net_by_year']}")
     lines.append("판정 (결과를 보기 전에 정한 규칙):")
     for m, j in n["judgement"].items():
         ok = "충분" if j["control_ok"] else "부족 → 결론 보류"

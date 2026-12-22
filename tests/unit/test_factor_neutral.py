@@ -84,6 +84,8 @@ def test_excess_return_splits_into_style_and_selection():
     assert style["size_pct"] < 0.3 and style["vol_pct"] < 0.4                 # 작고 덜 흔들리는 종목을 들고 있다
     assert alpha["selection"] > 0.1 > 0.05 > abs(alpha["style"]) and alpha["selection_net_ci95"][0] > 0
     assert alpha["size_pct"] == pytest.approx(0.5, abs=0.05)
+    assert 0.1 < min(style["style_size"], style["style_vol"]) and max(style["style_size"], style["style_vol"]) < style["style"]
+    assert sum(alpha["selection_net_by_year"].values()) == pytest.approx(alpha["selection_net"] * alpha["periods"] / 12, abs=1e-3)
     assert alpha["alpha_t"] > 3 > 1 > style["alpha_t"]                        # 요인 회귀로도 같은 결론
 
 
