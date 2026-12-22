@@ -1,0 +1,36 @@
+{
+  "code_version": "afb3297a01020cc40e9b670a36da14bfa82dcf98",
+  "contract_id": "opendart_list_v1",
+  "counts": {
+    "added": 79342,
+    "months": 347,
+    "rows": 874820,
+    "unchanged": 10737
+  },
+  "errors": [],
+  "finished_at_utc": "2026-12-22T09:33:03.221492+00:00",
+  "permission": {
+    "approval_status": "approved_for_redistribution",
+    "attribution_required": true,
+    "license_url": "https://opendart.fss.or.kr/intro/terms.do",
+    "permission_reference": "OpenDART 이용약관(2020-01-21 시행) 2026-11-09 원문 검토 — DATA_SOURCES.md#opendart"
+  },
+  "requests": [],
+  "run_id": "20261222T064035Z-events",
+  "schema_version": "manifest-1",
+  "source_id": "opendart_list",
+  "started_at_utc": "2026-12-22T06:40:35.473080+00:00",
+  "status": "ok",
+  "target": {
+    "months": [
+      "2015-01",
+      "2026-10"
+    ],
+    "types": [
+      "B",
+      "I002",
+      "I001"
+    ]
+  },
+  "warnings": []
+}
