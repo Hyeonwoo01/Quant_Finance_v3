@@ -10,7 +10,8 @@
         3) H1과 섞은 포트폴리오의 비용 후 연수익률이 H1 혼자보다 1%p 넘게 낮지 않음 (base·conservative)
         4) 2024-11~2026-09 평균 0.01 이상. 1~3을 통과한 모델만 계산하므로, 떨어지면 이 구간의 성적은 보지 않는다
 - H1·H2의 점수는 사전 등록과 같은 방법으로 재현하고, 기록된 IC와 0.002 넘게 다르면 결론을 내지 않는다.
---check는 수익률을 쓰지 않는다: 신호가 붙은 비율과 주식 수 규칙이 맞물린 건수만 낸다.
+--check는 수익률을 쓰지 않는다: 신호가 붙은 비율과 주식 수 규칙이 맞물린 건수를 내고, 판단일 몇 개에서 그 시각까지 공개된
+자료만 남기고 다시 계산해도 신호가 같은지 본다.
 출력은 비율·건수·모델 성능 요약뿐이다 (시세·종목별 값 없음).
 """
 import argparse
@@ -46,20 +47,23 @@ EMBARGO_SESSIONS = 5
 SEGMENTS = {"2018~2019": (2018, 2019), "2020~2021": (2020, 2021), "2022~2024-09": (2022, 2024)}
 IC_MIN, T_MIN, LOSS_MAX = 0.01, 2.5, 0.01
 JUDGED_COSTS = ("base", "conservative")
+AUDIT_DAYS = 6                                                   # 미래 정보가 섞였는지 다시 계산해 볼 판단일 수
 
 
-def load(data_dir, public_dir, *, loader, vault_start: date, last_decision: date, events: list = None) -> tuple:
-    """(판단 표 + 신호, 2024-11 이후 판단일). 마지막 판단의 청산일까지만 읽는다."""
+def load(data_dir, public_dir, *, loader, vault_start: date, last_decision: date, details: dict = None) -> tuple:
+    """(판단 표 + 신호, 2024-11 이후 판단일). 마지막 판단의 청산일까지만 읽는다. details를 주면 점검용 자료를 담는다."""
     end = calendar(KR_VENUE).session_offset(pd.Timestamp(last_decision), V.H).date()
     panel = loader(data_dir, V.START, end)
     dev_dates, after_dates = V.decision_dates(panel, vault_start)
     df = V.build(panel, dev_dates.append(after_dates))
     links = load_links(data_dir)
+    fin, first = load_fin_hist(public_dir, links), C.load_first_filings(public_dir, links)
     recent, log = df[df["date"] >= pd.Timestamp(TRAIN_FROM)], []
-    df = df.join(C.signals_at(recent, panel, load_fin_hist(public_dir, links), C.load_first_filings(public_dir, links), log))
-    if events is not None:
+    df = df.join(C.signals_at(recent, panel, fin, first, log))
+    if details is not None:
         codes = np.sort(panel["code"].to_numpy())                               # 신호 계산이 쓰는 종목·날짜 순서의 행 번호 → 종목
-        events += [(codes[row], row, size, what, wait) for row, size, what, wait in log]
+        details["events"] = [(codes[row], row, size, what, wait) for row, size, what, wait in log]
+        details["audit"] = audit(df.loc[recent.index], panel, fin, first)
     last_seen = panel.groupby("code")["date"].max()
     df["delisted"] = df["code"].map(last_seen < panel["date"].max() - pd.Timedelta(days=DELIST_GAP_DAYS))
     return df, after_dates
@@ -67,7 +71,20 @@ def load(data_dir, public_dir, *, loader, vault_start: date, last_decision: date
 
 # ---------- 신호 점검 (수익률을 쓰지 않는다) ----------
 
-def check(df: pd.DataFrame, events: list) -> str:
+def audit(df: pd.DataFrame, panel: pd.DataFrame, fin: pd.DataFrame, first: pd.DataFrame) -> list:
+    """판단일마다 그 시각까지 공개된 자료만 남기고 다시 계산한 신호와 비교: [(판단일, 비교한 값, 다른 값)]."""
+    days, out = sorted(df["date"].unique()), []
+    for i in sorted(set(np.linspace(0, len(days) - 1, AUDIT_DAYS).round().astype(int))):
+        g = df[df["date"] == days[i]]
+        cutoff = g["decision_time_utc"].iloc[0]
+        again = C.signals_at(g, panel[panel["bt_available_at"] <= cutoff], fin[fin["bt_available_at"] <= cutoff],
+                             first[first["first_dt"] < days[i]])
+        same = np.isclose(again.to_numpy(dtype=float), g[list(C.SIGNALS)].to_numpy(dtype=float), rtol=0, atol=1e-9, equal_nan=True)
+        out.append((str(pd.Timestamp(days[i]).date()), same.size, int((~same).sum())))
+    return out
+
+
+def check(df: pd.DataFrame, details: dict) -> str:
     d = df[df["date"] >= pd.Timestamp(TRAIN_FROM)]
     has = d[list(C.SIGNALS)].notna()
 
@@ -78,7 +95,7 @@ def check(df: pd.DataFrame, events: list) -> str:
     g = d["share_growth"].dropna()
     lines.append(f"주식 수 변화: 1% 넘게 늘어남 {np.mean(g > 0.01):.1%}, 줄어듦 {np.mean(g < -0.01):.1%}, 그 사이 {np.mean(g.abs() <= 0.01):.1%} | "
                  "로그 변화의 분위 " + ", ".join(f"{q:.1%} {v:+.2f}" for q, v in g.quantile([0.001, 0.01, 0.05, 0.5, 0.95, 0.99, 0.999]).items()))
-    ev = pd.DataFrame(events, columns=["code", "row", "size", "what", "wait"])
+    ev = pd.DataFrame(details["events"], columns=["code", "row", "size", "what", "wait"])
     size = pd.cut(ev["size"].abs(), [0, 0.01, 0.05, 0.2, np.inf], labels=["1% 이하", "~5%", "~20%", "20% 초과"])
     lines += ["[조정 계수와 주식 수가 맞물린 건수 (계수 −: 분할·권리락, +: 병합. left·split_off는 주식 수 변화)]",
               ev.groupby([ev["what"], np.where(ev["size"] < 0, "−", "+"), size], observed=False).size().unstack().to_string()]
@@ -96,7 +113,9 @@ def check(df: pd.DataFrame, events: list) -> str:
     lines += [f"버린 5% 초과 계수 {len(lone)}건 중 앞뒤 {C.LISTING_WAIT}세션 안에 크기가 맞는 주식 수 변화가 남은 것 {near['row'].nunique()}건 (gap = 계수 − 변화, 세션)",
               near.groupby(["what_moved", np.where(near["size"] < 0, "−", "+")])["gap"].describe()[["count", "min", "25%", "50%", "75%", "max"]].to_string()
               if len(near) else ""]
-    lines += ["[신호끼리의 순위 상관]", C.signed_ranks(d).corr().round(2).to_string(), ATTRIBUTION]
+    lines += ["[신호끼리의 순위 상관]", C.signed_ranks(d).corr().round(2).to_string(),
+              "[그 시각까지 공개된 자료만으로 다시 계산한 신호와 비교]",
+              *(f"  {day}: 값 {n:,}개 중 다른 값 {bad:,}개" for day, n, bad in details["audit"]), ATTRIBUTION]
     return "\n".join(lines)
 
 
@@ -260,13 +279,13 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--data-dir", required=True)
     ap.add_argument("--public-dir", required=True)
-    ap.add_argument("--check", action="store_true", help="신호가 붙은 비율과 건수만 (수익률을 쓰지 않고 기록하지 않음)")
+    ap.add_argument("--check", action="store_true", help="신호가 붙은 비율과 건수, 미래 정보 검사만 (수익률을 쓰지 않고 기록하지 않음)")
     args = ap.parse_args(argv)
     if args.check:
-        events: list = []
-        df, _ = load(args.data_dir, args.public_dir, loader=load_price_panel, vault_start=V.VAULT_START, last_decision=F.LAST_DECISION, events=events)
-        print(check(df.drop(columns=[c for c in df if c.startswith("ret")]), events))
-        return 0
+        details: dict = {}
+        df, _ = load(args.data_dir, args.public_dir, loader=load_price_panel, vault_start=V.VAULT_START, last_decision=F.LAST_DECISION, details=details)
+        print(check(df.drop(columns=[c for c in df if c.startswith("ret")]), details))
+        return 1 if any(bad for _, _, bad in details["audit"]) else 0
     print(report(run(args.data_dir, args.public_dir)))
     return 0
 

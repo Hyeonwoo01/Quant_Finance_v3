@@ -194,8 +194,16 @@ def test_check_prints_counts_without_returns(light, monkeypatch):
     i = panel.index[(panel["code"] == "000004") & (panel["date"] == "2019-03-04")]
     panel.loc[i, "factor"] = 0.9                                                                     # 상장이 없는 권리락
     panel = panel[(panel["code"] != "000005") | (panel["date"] < "2020-01-02")]                      # 상장폐지
-    events = []
-    df, _ = M.load(tmp_path, tmp_path, loader=lambda d, s, e: panel, vault_start=date(2019, 12, 2), last_decision=date(2020, 11, 30), events=events)
+    details = {}
+    kw = dict(loader=lambda d, s, e: panel, vault_start=date(2019, 12, 2), last_decision=date(2020, 11, 30))
+    df, _ = M.load(tmp_path, tmp_path, details=details, **kw)
     assert df.loc[df["code"] == "000005", "delisted"].all() and not df.loc[df["code"] == "000003", "delisted"].any()
-    text = M.check(df.drop(columns=[c for c in df if c.startswith("ret")]), events)
+    text = M.check(df.drop(columns=[c for c in df if c.startswith("ret")]), details)
     assert "dropped" in text and "IC" not in text and "000003" not in text and "판단일" in text
+    assert len(details["audit"]) == M.AUDIT_DAYS and all(n > 400 and bad == 0 for _, n, bad in details["audit"])
+
+    honest = C.earnings_at                                                       # 아직 접수되지 않은 보고서를 쓰면 검사가 잡는다
+    monkeypatch.setattr(C, "earnings_at", lambda reports, day, cutoff: honest(reports, day, cutoff + pd.Timedelta(days=30)))
+    monkeypatch.setattr(M, "AUDIT_DAYS", 12)
+    M.load(tmp_path, tmp_path, details=details, **kw)
+    assert sum(bad for _, _, bad in details["audit"]) > 0
