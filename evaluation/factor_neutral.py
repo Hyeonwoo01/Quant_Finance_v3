@@ -135,6 +135,13 @@ def summarize_ic(t: pd.DataFrame) -> dict:
 
 # ---------- 포트폴리오 초과수익 나누기 ----------
 
+def peer_mean(g: pd.DataFrame, r: np.ndarray, pool: np.ndarray, cols=STYLE) -> np.ndarray:
+    """한 판단일의 종목마다 통제 변수가 비슷한 종목들의 평균 손익. 평균은 pool인 종목으로만 내고 값은 모든 종목에 붙인다.
+    실전 정산(orchestration.live_forecast)도 이 함수를 쓴다."""
+    Z = design(g, cols)
+    return Z @ np.linalg.lstsq(Z[pool], r[pool], rcond=None)[0]
+
+
 def style_benchmark(p: pd.DataFrame) -> tuple:
     """모델과 상관없는 부분. (종목마다 시가총액·변동성이 비슷한 종목들의 평균 손익 peer와 두 변수의 백분위, 판단일마다
     유니버스 평균과 요인 수익률). 평균은 모두 진입할 수 있는 종목으로 낸다 (portfolio_eval의 기준과 같음).
@@ -144,11 +151,10 @@ def style_benchmark(p: pd.DataFrame) -> tuple:
     pool = portfolio_eval.enterable(p) & np.isfinite(stocks["r"])
     factors = []
     for d, g in p.groupby("date"):
-        ok = pool[g.index].to_numpy()
-        x = stocks.loc[g.index[ok]]
+        ok, r = pool[g.index].to_numpy(), stocks.loc[g.index, "r"].to_numpy()
         for name, cols in PEERS.items():
-            Z = design(g, cols)
-            stocks.loc[g.index, name] = Z @ np.linalg.lstsq(Z[ok], x["r"].to_numpy(), rcond=None)[0]
+            stocks.loc[g.index, name] = peer_mean(g, r, ok, cols)
+        x = stocks.loc[g.index[ok]]
         low_high = {c: x.loc[x[c] <= 0.3, "r"].mean() - x.loc[x[c] > 0.7, "r"].mean() for c in ("size_pct", "vol_pct")}
         factors.append({"date": d, "pool_mean": x["r"].mean(), "small_big": low_high["size_pct"], "low_high_vol": low_high["vol_pct"]})
     return stocks.drop(columns="r"), pd.DataFrame(factors)

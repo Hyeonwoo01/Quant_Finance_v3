@@ -3,6 +3,7 @@
     python -m orchestration.live_forecast --data-dir private_data --check     # 지금 예측할 차례인가 (데이터 없이)
     python -m orchestration.live_forecast --data-dir private_data --forecast  # 예측 기록 (차례가 아니면 건너뜀)
     python -m orchestration.live_forecast --data-dir private_data --settle    # 정답이 나온 예측 정산 + 실전 성적 요약
+    python -m orchestration.live_forecast --data-dir private_data --dry-run 2026-11-02   # 지난 판단일로 점검 (기록 안 함)
 
 Vault 이후의 새 검증 데이터다. Vault 사전 등록(docs/VAULT_PREREGISTRATION.md)의 후보 두 개를 같은 설정으로 기록한다:
 H1 = ens(ridge+gbm), H2 = mlp, 시세 피처 price_v1, 타깃 RET_21D (D 시가 진입, D+21세션 시가 청산).
@@ -15,26 +16,33 @@ H1 = ens(ridge+gbm), H2 = mlp, 시세 피처 price_v1, 타깃 RET_21D (D 시가 
   기록하지 않고 다음 시도로 넘긴다.
 - 학습: D 판단 시각 전에 정답이 나온 행만 (purge) + 판단일 5개 embargo. 판단일 격자는 실험과 같다
   (패널 첫 세션부터 21세션마다). 유니버스·필터도 실험과 같다.
+- 성적은 유니버스 평균뿐 아니라 시가총액·변동성이 비슷한 종목과도 비교한다. 2016~2024년 백테스트의 초과수익은
+  소형주·저변동성 효과였으므로(가이드 8-5), 유니버스 평균과만 비교하면 그 효과를 종목 선택 실력으로 읽게 된다.
 - 출력은 건수·성적 요약뿐이다 (시세 값 없음). 기록은 비공개 저장소에만 쓴다.
 """
 import argparse
 import hashlib
 import sys
+import tempfile
+import time
 from datetime import date, datetime, timezone
-from zoneinfo import ZoneInfo
+from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from core.calendar_align import KR_VENUE, calendar, kr_decision_cutoff
 from engines.prediction_engine import combine, fit_predict
 from evaluation.experiment_registry import data_snapshot_id, list_hash
-from evaluation.forecast_audit import ForecastLedger, ForecastRecord, session_start_after
+from evaluation.factor_neutral import STYLE, peer_mean
+from evaluation.forecast_audit import KST, ForecastLedger, ForecastRecord, session_start_after
 from evaluation.metrics import rank_ic
+from evaluation.portfolio_eval import outcome_return
 from evaluation.targets import build_targets
 from feature_store.price_features import FEATURES, features_at, market_state
 from feature_store.price_panel import load_price_panel
+from storage.visibility import PRIVATE_MARKER
 
-KST = ZoneInfo("Asia/Seoul")
 START = date(2010, 1, 1)
 H = 21
 LIQUIDITY_PCT, MIN_HISTORY = 0.2, 252
@@ -97,6 +105,26 @@ def build_live(panel: pd.DataFrame, d: date) -> tuple:
     return tr.reset_index(drop=True), te.reset_index(drop=True), fresh
 
 
+def _records(d: date, te: pd.DataFrame, cache: dict, created: datetime, snapshot: str) -> list:
+    """모델·종목마다 예측 기록 하나. cache: 모델 이름 → fit_predict 결과."""
+    cut = kr_decision_cutoff(pd.Timestamp(d)).to_pydatetime()
+    data_cutoff = pd.to_datetime(te["bt_available_at"], utc=True).max().to_pydatetime()
+    uni = hashlib.sha256("\n".join(sorted(te["code"])).encode()).hexdigest()[:16]
+    recs = []
+    for model_id, parts in MODELS:
+        p = combine([cache[m] for m in parts]) if len(parts) > 1 else cache[parts[0]]
+        rk = p["score"].rank(pct=True)
+        for i, row in p.iterrows():
+            prob = row["prob"]
+            recs.append(ForecastRecord(
+                forecast_id=f"{d}:{model_id}:{row['code']}", created_at_utc=created, decision_time_utc=cut,
+                data_cutoff_utc=data_cutoff, ticker=row["code"], model_id=model_id, target_definition_id="RET_21D",
+                holding_period_sessions=H, predicted_probability=None if pd.isna(prob) else float(prob),
+                feature_snapshot_id=snapshot, feature_hash=list_hash(list(FEATURES)), universe_snapshot_id=uni,
+                score=float(row["score"]), rank_pct=float(rk.loc[i])))
+    return recs
+
+
 def forecast(data_dir, now_utc: datetime = None, *, loader=load_price_panel, log=print,
              clock=lambda: datetime.now(timezone.utc)) -> dict:
     now_utc = now_utc or clock()
@@ -118,38 +146,25 @@ def forecast(data_dir, now_utc: datetime = None, *, loader=load_price_panel, log
         log(f"{d} 판단에 필요한 {two_sessions_before(d)} 종가가 유니버스의 {fresh:.0%}에만 있음 (기준 {FRESH_SHARE:.0%}) "
             f"— 수집 전으로 보고 기록하지 않음 (다음 시도에서 다시)")
         return {"status": "stale", "decision": str(d), "fresh": fresh}
-    cut = kr_decision_cutoff(pd.Timestamp(d)).to_pydatetime()
-    data_cutoff = pd.to_datetime(te["bt_available_at"], utc=True).max().to_pydatetime()
     needed = sorted({m for _, parts in MODELS for m in parts})
     cache = {m: fit_predict(m, tr, te, list(FEATURES), target="ret") for m in needed}
     snap = data_snapshot_id(data_dir)
-    uni = hashlib.sha256("\n".join(sorted(te["code"])).encode()).hexdigest()[:16]
     created = clock()                                            # 학습이 끝난 실제 기록 시각
     if created >= open_utc:
         log(f"{d} 학습 중에 장이 열림 — 소급 기록 금지라 기록하지 않음 (그달은 빠진 달)")
         return {"status": "late", "decision": str(d)}
-    recs = []
-    for model_id, parts in MODELS:
-        p = combine([cache[m] for m in parts]) if len(parts) > 1 else cache[parts[0]]
-        rk = p["score"].rank(pct=True)
-        for i, row in p.iterrows():
-            prob = row["prob"]
-            recs.append(ForecastRecord(
-                forecast_id=f"{d}:{model_id}:{row['code']}", created_at_utc=created, decision_time_utc=cut,
-                data_cutoff_utc=data_cutoff, ticker=row["code"], model_id=model_id, target_definition_id="RET_21D",
-                holding_period_sessions=H, predicted_probability=None if pd.isna(prob) else float(prob),
-                feature_snapshot_id=snap, feature_hash=list_hash(list(FEATURES)), universe_snapshot_id=uni,
-                score=float(row["score"]), rank_pct=float(rk.loc[i])))
+    recs = _records(d, te, cache, created, snap)
     n = ledger.record_many(recs)
     log(f"{d} 판단 기록: 모델 {len(MODELS)}개 × 종목 {len(te):,}개 = {n:,}건 (학습 {len(tr):,}행, "
-        f"D−2 종가 보유 {fresh:.0%}, 기록 시각 {created:%Y-%m-%d %H:%M} UTC, 장 시작 {session_start_after(data_cutoff):%Y-%m-%d %H:%M} UTC 전)")
+        f"D−2 종가 보유 {fresh:.0%}, 기록 시각 {created:%Y-%m-%d %H:%M} UTC, "
+        f"장 시작 {session_start_after(recs[0].data_cutoff_utc):%Y-%m-%d %H:%M} UTC 전)")
     return {"status": "recorded", "decision": str(d), "records": n, "universe": len(te)}
 
 
 def dry_run(data_dir, d: date, *, loader=load_price_panel, log=print) -> dict:
     """지난 판단일 d를 실제 데이터로 끝까지 계산해 보되 기록하지 않는다 (실행 시간·데이터 신선도 점검용).
-    패널은 d 전날까지만 쓴다 (그때 있었던 자료만)."""
-    import time
+    예측에는 d 전날까지의 패널만 쓴다 (그때 있었던 자료만). 정답이 나온 판단일이면 임시 장부로 정산까지 해 본다.
+    성적은 출력하지 않고 건수만 낸다 (새 검증 구간의 결과를 미리 보지 않게)."""
     t0 = time.time()
     panel = loader(data_dir, START, d)
     panel = panel[panel["date"] < pd.Timestamp(d)]
@@ -159,11 +174,47 @@ def dry_run(data_dir, d: date, *, loader=load_price_panel, log=print) -> dict:
     ok = all(cache[m]["score"].notna().all() for m in needed)
     log(f"점검(기록 안 함) {d}: 학습 {len(tr):,}행, 유니버스 {len(te):,}종목, D−2 종가 보유 {fresh:.0%}, "
         f"점수 {'정상' if ok else '결측 있음'}, {time.time() - t0:.0f}초")
-    return {"train": len(tr), "universe": len(te), "fresh": fresh, "scores_ok": ok}
+    out = {"train": len(tr), "universe": len(te), "fresh": fresh, "scores_ok": ok}
+    del panel, tr                                                # 전체 패널을 다시 읽기 전에 메모리를 비운다
+    with tempfile.TemporaryDirectory() as tmp:
+        (Path(tmp) / PRIVATE_MARKER).touch()
+        ledger = ForecastLedger(tmp)
+        ledger.record_many(_records(d, te, cache, kr_decision_cutoff(pd.Timestamp(d)).to_pydatetime(), "dry_run"))
+        r = settle(tmp, loader=lambda _, start, end: loader(data_dir, start, end), log=lambda s: None)
+        ev = ledger.evaluations()
+        out.update(settled=len(ev), unsettled=len(ledger.pending()), gone=r["gone"],
+                   marked=sum(e["marked_return"] is not None for e in ev), no_peer=sum(e["peer_return"] is None for e in ev))
+    log(f"정산 점검(기록 안 함) {d}: 정산 {out['settled']:,}건, 미정산 {out['unsettled']:,}건(판단일 전에 시세가 끝나 살 수 없던 "
+        f"종목 {out['gone']:,}건 포함), 거래정지·상장폐지 평가 {out['marked']:,}건, 비슷한 종목 평균이 없는 기록 "
+        f"{out['no_peer']:,}건, {time.time() - t0:.0f}초 (성적은 출력하지 않음)")
+    return out
+
+
+def peer_returns(panel: pd.DataFrame, targets: pd.DataFrame, forecasts: list) -> dict:
+    """(종목, 판단 세션) → 시가총액·변동성이 비슷한 종목들의 평균 손익. 청산 세션이 지난 판단만 낸다.
+
+    비슷한 종목은 판단 시각에 알 수 있던 값으로 정하고 계산은 가이드 8-5의 분석과 같다 (factor_neutral.peer_mean).
+    평균에는 요약의 유니버스 평균과 같은 종목이 들어간다 (진입일에 거래가 없던 종목만 뺌)."""
+    universe = {(f.ticker, f.decision_day) for f in forecasts}
+    days = {d for _, d in universe}
+    x = targets[targets["date"].isin(days)]
+    x = x[[k in universe for k in zip(x["code"], x["date"])]]
+    if x.empty:
+        return {}
+    recent = panel[panel["date"] >= x["date"].min() - pd.Timedelta(days=365)]      # 63일 변동성까지만 쓰므로 1년치면 충분하다
+    grid = x[["date", "code"]].assign(decision_time_utc=x["date"].map({d: kr_decision_cutoff(d) for d in days}))
+    x = x.merge(features_at(recent, grid)[["date", "code", *STYLE]], on=["date", "code"], validate="1:1")
+    out = {}
+    for _, g in x.groupby("date"):
+        r = outcome_return(g).to_numpy(dtype=float)
+        pool = ~g["entry_no_trade"].to_numpy(dtype=bool) & np.isfinite(r)
+        out.update(zip(zip(g["code"], g["date"]), peer_mean(g, r, pool)))
+    return out
 
 
 def summary(ledger: ForecastLedger) -> pd.DataFrame:
-    """정산된 판단마다 모델별 Rank IC와 상위 10% 평균 − 유니버스 평균 (비용 전).
+    """정산된 판단마다 모델별 Rank IC, 상위 10% 평균 − 유니버스 평균(top_minus_all), 상위 10%의 비슷한 종목 대비
+    수익(top_minus_peer). 모두 비용 전이다. top_minus_all − top_minus_peer는 상위 10%의 규모·변동성 쏠림에서 온 몫이다.
 
     Rank IC는 백테스트처럼 실현값(시가→시가)이 있는 종목으로 잰다. 상위 10%와 유니버스 평균에는 거래정지·상장폐지
     종목도 평가 손익으로 넣는다 (빼면 손실이 성적에서 사라진다). 진입일에 거래가 없어 살 수 없던 종목은 뺀다.
@@ -176,37 +227,47 @@ def summary(ledger: ForecastLedger) -> pd.DataFrame:
         e = ev.get(f.forecast_id)
         rows.append({"date": f.forecast_id.split(":")[0], "model": f.model_id, "score": f.score, "rank_pct": f.rank_pct,
                      "settled": e is not None, "no_entry": e is not None and e["flags"]["entry_no_trade"],
-                     "ret": e["realized_return"] if e else None, "marked": e["marked_return"] if e else None})
+                     "ret": e["realized_return"] if e else None, "marked": e["marked_return"] if e else None,
+                     "peer": e.get("peer_return") if e else None})
     out = []
     for (d, m), g in pd.DataFrame(rows).groupby(["date", "model"]) if rows else ():
-        g = g.astype({"ret": float, "marked": float})
+        g = g.astype({"ret": float, "marked": float, "peer": float})
         r = g["ret"].fillna(g["marked"])[~g["no_entry"]].dropna()
         if r.empty:                                                  # 아직 정산 전인 판단
             continue
-        top = r[g.loc[r.index, "rank_pct"] > 1 - TOP].mean()
-        out.append({"date": d, "model": m, "ic": float(rank_ic(g).iloc[0]), "top_minus_all": float(top - r.mean()),
+        top = r.index[g.loc[r.index, "rank_pct"] > 1 - TOP]
+        out.append({"date": d, "model": m, "ic": float(rank_ic(g).iloc[0]), "top_minus_all": float(r[top].mean() - r.mean()),
+                    "top_minus_peer": float((r[top] - g.loc[top, "peer"]).mean(skipna=False)),
                     "n": len(r), "marked": int(g["marked"].notna().sum()), "no_entry": int(g["no_entry"].sum()),
                     "unsettled": int((~g["settled"]).sum())})
-    cols = ["date", "model", "ic", "top_minus_all", "n", "marked", "no_entry", "unsettled"]
+    cols = ["date", "model", "ic", "top_minus_all", "top_minus_peer", "n", "marked", "no_entry", "unsettled"]
     return pd.DataFrame(out, columns=cols).sort_values(["model", "date"]).reset_index(drop=True)
 
 
 def settle(data_dir, now_utc: datetime = None, *, loader=load_price_panel, log=print) -> dict:
     now_utc = now_utc or datetime.now(timezone.utc)
     ledger = ForecastLedger(data_dir)
-    if not ledger.pending():
+    days = {f.decision_day for f in ledger.pending()}
+    gone = 0
+    if not days:
         log("정산할 예측 없음")
     else:
         panel = loader(data_dir, START, now_utc.astimezone(KST).date())
-        done = ledger.settle(build_targets(panel, horizons=(H,)), now_utc)
-        log(f"정산 {len(done):,}건, 남은 예측 {len(ledger.pending()):,}건")
+        targets = build_targets(panel, horizons=(H,))
+        peers = peer_returns(panel, targets, [f for f in ledger.forecasts() if f.decision_day in days])
+        done = ledger.settle(targets, now_utc, peers=peers)
+        # 전날까지만 거래된 종목(상장폐지 등)은 판단일 시세가 없어 계속 남는다. 살 수 없었으므로 성적에도 들어가지 않는다
+        left, last = ledger.pending(), panel.groupby("code")["date"].max()
+        gone = sum(last.get(f.ticker, last.max()) < f.decision_day <= last.max() for f in left)
+        log(f"정산 {len(done):,}건, 남은 예측 {len(left):,}건 (판단일 전에 시세가 끝나 살 수 없던 종목 {gone:,}건 포함)")
     s = summary(ledger)
     for m, g in s.groupby("model"):
-        log(f"{m}: 정산된 판단 {len(g)}개, Rank IC 평균 {g['ic'].mean():.4f}, "
-            f"상위 10% − 유니버스 평균(비용 전) {g['top_minus_all'].mean():+.2%}/판단, 종목 {g['n'].sum():,}건 "
+        every, peer = g["top_minus_all"].mean(), g["top_minus_peer"].mean()
+        log(f"{m}: 정산된 판단 {len(g)}개, Rank IC 평균 {g['ic'].mean():.4f}, 상위 10% − 유니버스 평균(비용 전) {every:+.2%}/판단 "
+            f"= 시가총액·변동성이 비슷한 종목 대비 {peer:+.2%} + 규모·변동성 쏠림 {every - peer:+.2%}, 종목 {g['n'].sum():,}건 "
             f"(거래정지·상장폐지 평가 {g['marked'].sum():,}건 포함), 진입 불가 {g['no_entry'].sum():,}건, "
             f"미정산 {g['unsettled'].sum():,}건")
-    return {"settled_dates": int(s["date"].nunique()) if len(s) else 0}
+    return {"settled_dates": int(s["date"].nunique()) if len(s) else 0, "gone": gone}
 
 
 def main(argv=None) -> int:
@@ -216,7 +277,7 @@ def main(argv=None) -> int:
     g.add_argument("--check", action="store_true")
     g.add_argument("--forecast", action="store_true")
     g.add_argument("--settle", action="store_true")
-    g.add_argument("--dry-run", metavar="YYYY-MM-DD", help="지난 판단일을 실제 데이터로 계산만 하고 기록하지 않음")
+    g.add_argument("--dry-run", metavar="YYYY-MM-DD", help="지난 판단일의 예측과 정산을 계산만 하고 기록·성적 출력은 하지 않음")
     ap.add_argument("--require-fresh", action="store_true",
                     help="--forecast에서 D−2 종가가 아직 없으면 실패로 끝냄 (수집을 다시 돌린 뒤의 마지막 시도용)")
     args = ap.parse_args(argv)

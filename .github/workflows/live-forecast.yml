@@ -21,7 +21,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "forecast = 차례면 예측 기록, settle = 정산과 성적 요약, dryrun = 지난 판단일을 계산만 (기록 안 함)"
+        description: "forecast = 차례면 예측 기록, settle = 정산과 성적 요약, dryrun = 지난 판단일의 예측과 정산을 계산만 (기록·성적 출력 안 함)"
         type: choice
         options: [forecast, settle, dryrun]
         default: forecast

@@ -1,12 +1,19 @@
 """실전 예측 기록: 그달 첫 거래일만, D 09:00 전에만, D−2 종가가 없으면 기록 안 함, 정산과 요약. 합성 데이터."""
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pytest
 
-from evaluation.forecast_audit import ForecastLedger
+from core.calendar_align import kr_decision_cutoff
+from evaluation import factor_neutral as F
+from evaluation.forecast_audit import ForecastLedger, ForecastRecord
+from evaluation.portfolio_eval import outcome_return
+from evaluation.targets import build_targets
+from feature_store.price_features import row_features
 from orchestration import live_forecast as lf
+from orchestration.krx_daily import sessions_between
 from storage.visibility import PRIVATE_MARKER
 from tests.unit.test_walkforward import synth_panel
 
@@ -43,7 +50,6 @@ def test_forecast_records_once_before_open_and_settles(tmp_path):
     ticks = iter([now, datetime(2020, 11, 2, 0, 1, tzinfo=UTC)])                    # 학습 중에 장이 열린 경우
     assert lf.forecast(late, now, loader=upto("2020-10-30"), log=lambda s: None, clock=lambda: next(ticks))["status"] == "late"
     with pytest.raises(ValueError, match="소급 기록 금지"):                         # 장부 자체도 거부 (이중 장치)
-        from evaluation.forecast_audit import ForecastRecord
         ForecastLedger(late).record_many([ForecastRecord(
             forecast_id="x", created_at_utc=datetime(2020, 11, 2, 0, 30, tzinfo=UTC),
             decision_time_utc=datetime(2020, 11, 1, 23, 30, tzinfo=UTC),
@@ -87,6 +93,66 @@ def test_halted_and_delisted_stocks_stay_in_live_results(tmp_path):
     assert halted in top and s["top_minus_all"] == pytest.approx(r[top].mean() - r.mean())
 
 
+def style_panel(entry, n=600, seed=0):
+    """시가총액·변동성이 종목마다 다른 시세. entry부터는 작고 덜 흔들리는 종목이 더 오르고(style), 그와 무관하게 고른
+    10%도 더 오른다(alpha). 판단 때 아직 모르는 entry 하루 전부터 시가총액이 크게 바뀐 종목을 섞는다."""
+    rng = np.random.default_rng(seed)
+    days = [pd.Timestamp(d) for d in sessions_between(date(2019, 9, 2), date(2020, 12, 4))]
+    codes, held = [f"{i:06d}" for i in range(n)], np.array([d >= entry for d in days])[:, None]
+    size, vol = rng.permutation(n) / n, rng.permutation(n) / n
+    style, alpha = (1 - size) * (1 - vol), (rng.permutation(n) < n // 10).astype(float)
+    drift = held * (0.5 * style + 0.15 * alpha) / lf.H
+    close = 45_000 * np.exp(np.cumsum(drift + (0.004 + 0.02 * vol) * rng.normal(size=(len(days), n)), axis=0))
+    base = np.vstack([np.full(n, 45_000.0), close[:-1]])
+    known = np.array([d < days[days.index(entry) - 1] for d in days])[:, None]
+    shares = np.exp(12 + 5 * size) * np.where(known | (rng.random(n) < 0.5), 1.0, 100.0)
+    p = pd.DataFrame({"date": np.repeat(days, n), "code": np.tile(codes, len(days)), "open": base.ravel(), "close": close.ravel(),
+                      "base": base.ravel(), "volume": 1_000_000, "mktcap": (shares * close).ravel(), "market": "KOSPI", "factor": 1.0,
+                      "bt_available_at": np.repeat([kr_decision_cutoff(days[min(i + 2, len(days) - 1)]) for i in range(len(days))], n)})
+    p["high"], p["low"], p["value"] = p[["open", "close"]].max(axis=1), p[["open", "close"]].min(axis=1), p["volume"] * p["close"]
+    return p, pd.DataFrame({"code": codes, "style": style, "alpha": alpha + rng.random(n) * 1e-3})
+
+
+def test_live_results_separate_style_from_stock_selection(tmp_path):
+    """소형주·저변동성만 고른 모델은 유니버스보다 많이 벌어도 비슷한 종목보다는 벌지 못한 것으로 나와야 한다."""
+    (tmp_path / PRIVATE_MARKER).write_text("private\n")
+    entry, prev2 = pd.Timestamp("2020-11-02"), pd.Timestamp("2020-10-29")
+    p, scores = style_panel(entry)
+    halted, delisted, no_entry, gone, hole = "000000", "000001", "000002", "000003", "000004"
+    p = p[~(((p["code"] == delisted) & (p["date"] >= "2020-11-16")) | ((p["code"] == gone) & (p["date"] >= entry))
+            | ((p["code"] == hole) & (p["date"] == entry)))].copy()
+    p.loc[((p["code"] == halted) & (p["date"] >= "2020-11-16")) | ((p["code"] == no_entry) & (p["date"] == entry)), ["open", "volume"]] = 0
+    cut, ledger = kr_decision_cutoff(entry).to_pydatetime(), ForecastLedger(tmp_path)
+    ledger.record_many([ForecastRecord(
+        forecast_id=f"{entry.date()}:{m}:{c}", created_at_utc=cut - timedelta(hours=9), decision_time_utc=cut,
+        data_cutoff_utc=cut - timedelta(hours=9), ticker=c, model_id=m, target_definition_id="RET_21D", holding_period_sessions=lf.H,
+        score=float(v), rank_pct=float(r)) for m in ("style", "alpha") for c, v, r in zip(scores["code"], scores[m], scores[m].rank(pct=True))])
+    for d in ("2020-12-04", "2020-12-07"):                           # 아직 정산할 때가 아닌 판단: 시세의 마지막 날, 시세가 없는 다음 날
+        nxt = kr_decision_cutoff(pd.Timestamp(d)).to_pydatetime()
+        ledger.record_many([ForecastRecord(
+            forecast_id=f"{d}:style:000005", created_at_utc=nxt - timedelta(hours=9), decision_time_utc=nxt,
+            data_cutoff_utc=nxt - timedelta(hours=9), ticker="000005", model_id="style", target_definition_id="RET_21D",
+            holding_period_sessions=lf.H, score=1.0, rank_pct=1.0)])
+    lines = []
+    assert lf.settle(tmp_path, datetime(2020, 12, 5, tzinfo=UTC), loader=lambda d, s, e: p, log=lines.append)["settled_dates"] == 1
+    # 남은 6건: 전날까지만 거래된 종목 2 + 판단일 시세만 빠진 종목 2(자료를 확인할 일) + 아직 정산할 때가 아닌 판단 2
+    assert lines[0].endswith("남은 예측 6건 (판단일 전에 시세가 끝나 살 수 없던 종목 2건 포함)")
+    s = lf.summary(ledger).set_index("model")
+    assert s.loc["style", "top_minus_all"] > 0.15 and abs(s.loc["style", "top_minus_peer"]) < 0.03
+    assert s.loc["alpha", "top_minus_peer"] > 0.1 and abs(s.loc["alpha", "top_minus_all"] - s.loc["alpha", "top_minus_peer"]) < 0.03
+    assert "비슷한 종목 대비" in lines[-1] and "규모·변동성 쏠림" in lines[-1]
+    # 저장한 값: 판단 때 알던 D−2의 시가총액·변동성으로 묶은 평균. 뒤에 바뀐 시가총액은 쓰지 않는다
+    known = row_features(p[p["date"] <= prev2]).query("date == @prev2")[["code", *F.STYLE]]
+    g = build_targets(p, horizons=(lf.H,)).query("date == @entry").merge(known, on="code").reset_index(drop=True)
+    r = outcome_return(g).to_numpy()
+    pool = (g["code"] != no_entry).to_numpy()                       # 거래정지·상장폐지는 평가 손익으로 넣고 살 수 없던 종목만 뺀다
+    ev = {e["forecast_id"].split(":", 1)[1]: e["peer_return"] for e in ledger.evaluations()}
+    want = F.peer_mean(g, r, pool)
+    for m in ("style", "alpha"):
+        assert [ev[f"{m}:{c}"] for c in g["code"]] == pytest.approx(want)
+    assert want[pool].mean() == pytest.approx(r[pool].mean())       # 그래서 두 초과수익의 차이가 규모·변동성 쏠림의 몫이 된다
+
+
 def test_missed_forecast_exits_nonzero(monkeypatch):
     """기록하지 못한 채 성공으로 끝나면 워크플로가 초록이라 빠진 달을 모른다."""
     def run(status, *extra):
@@ -114,6 +180,13 @@ def test_stale_data_or_not_due_records_nothing(tmp_path):
 
 def test_dry_run_computes_without_recording(tmp_path):
     (tmp_path / PRIVATE_MARKER).write_text("private\n")
-    r = lf.dry_run(tmp_path, date(2020, 11, 2), loader=upto("2020-12-30"), log=lambda s: None)
+    lines = []
+    gone = PANEL["code"].isin(sorted(PANEL["code"].unique())[:5]) & (PANEL["date"] >= "2020-11-02")       # 판단일에 상장폐지
+    r = lf.dry_run(tmp_path, date(2020, 11, 2), log=lines.append,
+                   loader=lambda d, s, e: PANEL[~gone & (PANEL["date"] <= "2020-12-30")])
     assert r["scores_ok"] and r["fresh"] == 1.0 and r["universe"] > 0
+    assert r["settled"] + r["gone"] == 2 * r["universe"] and r["unsettled"] == r["gone"] > 0 == r["no_peer"]   # 정산까지 해 본다
+    assert len(lines) == 2 and not any(w in " ".join(lines) for w in ("Rank IC", "%/판단"))         # 성적은 출력하지 않는다
     assert not (tmp_path / "forecast_audit").exists()
+    r = lf.dry_run(tmp_path, date(2020, 11, 2), loader=upto("2020-11-30"), log=lambda s: None)     # 아직 정답이 없는 판단일
+    assert (r["settled"], r["unsettled"], r["gone"]) == (0, 2 * r["universe"], 0)
