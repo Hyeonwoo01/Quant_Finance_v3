@@ -109,7 +109,7 @@ jobs:
       - name: 소형주·저변동성 효과를 뺀 예측력 (H1·H2 진단, 가이드 7-8)
         if: inputs.mode == 'neutral'
         run: |
-          grep -m1 "model name" /proc/cpuinfo        # 같은 자료·코드라도 CPU에 따라 IC가 조금 다르다 (로그 계산의 끝자리 차이)
+          grep -m1 "model name" /proc/cpuinfo        # 같은 자료·코드라도 CPU에 따라 IC가 조금 달라질 수 있다 (가이드 8-5 재현 메모)
           python -m evaluation.factor_neutral --data-dir private_data
       - name: 실험
         if: inputs.mode == 'experiment'
