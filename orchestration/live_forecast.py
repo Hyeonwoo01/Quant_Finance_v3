@@ -23,7 +23,6 @@ import sys
 from datetime import date, datetime, timezone
 from zoneinfo import ZoneInfo
 
-import numpy as np
 import pandas as pd
 
 from core.calendar_align import KR_VENUE, calendar, kr_decision_cutoff
@@ -164,24 +163,32 @@ def dry_run(data_dir, d: date, *, loader=load_price_panel, log=print) -> dict:
 
 
 def summary(ledger: ForecastLedger) -> pd.DataFrame:
-    """정산된 판단마다 모델별 Rank IC와 상위 10% 평균 − 유니버스 평균 (비용 전, 실현 수익률)."""
+    """정산된 판단마다 모델별 Rank IC와 상위 10% 평균 − 유니버스 평균 (비용 전).
+
+    Rank IC는 백테스트처럼 실현값(시가→시가)이 있는 종목으로 잰다. 상위 10%와 유니버스 평균에는 거래정지·상장폐지
+    종목도 평가 손익으로 넣는다 (빼면 손실이 성적에서 사라진다). 진입일에 거래가 없어 살 수 없던 종목은 뺀다.
+    n = 수익률에 들어간 종목, marked = 그중 평가 손익을 쓴 종목, no_entry = 살 수 없던 종목, unsettled = 미정산."""
     ev = {e["forecast_id"]: e for e in ledger.evaluations()}
     rows = []
     for f in ledger.forecasts():
-        e = ev.get(f.forecast_id)
-        if e is None or e.get("realized_return") is None or f.score is None:
+        if f.score is None:
             continue
-        rows.append({"date": f.forecast_id.split(":")[0], "model": f.model_id, "score": f.score,
-                     "rank_pct": f.rank_pct, "ret": e["realized_return"]})
-    if not rows:
-        return pd.DataFrame(columns=["date", "model", "ic", "top_minus_all", "n"])
-    df = pd.DataFrame(rows)
+        e = ev.get(f.forecast_id)
+        rows.append({"date": f.forecast_id.split(":")[0], "model": f.model_id, "score": f.score, "rank_pct": f.rank_pct,
+                     "settled": e is not None, "no_entry": e is not None and e["flags"]["entry_no_trade"],
+                     "ret": e["realized_return"] if e else None, "marked": e["marked_return"] if e else None})
     out = []
-    for (d, m), g in df.groupby(["date", "model"]):
-        ic = float(rank_ic(g.assign(date=d)).iloc[0]) if len(g) > 2 else np.nan
-        top = g[g["rank_pct"] > 1 - TOP]["ret"].mean()
-        out.append({"date": d, "model": m, "ic": ic, "top_minus_all": float(top - g["ret"].mean()), "n": len(g)})
-    return pd.DataFrame(out).sort_values(["model", "date"]).reset_index(drop=True)
+    for (d, m), g in pd.DataFrame(rows).groupby(["date", "model"]) if rows else ():
+        g = g.astype({"ret": float, "marked": float})
+        r = g["ret"].fillna(g["marked"])[~g["no_entry"]].dropna()
+        if r.empty:                                                  # 아직 정산 전인 판단
+            continue
+        top = r[g.loc[r.index, "rank_pct"] > 1 - TOP].mean()
+        out.append({"date": d, "model": m, "ic": float(rank_ic(g).iloc[0]), "top_minus_all": float(top - r.mean()),
+                    "n": len(r), "marked": int(g["marked"].notna().sum()), "no_entry": int(g["no_entry"].sum()),
+                    "unsettled": int((~g["settled"]).sum())})
+    cols = ["date", "model", "ic", "top_minus_all", "n", "marked", "no_entry", "unsettled"]
+    return pd.DataFrame(out, columns=cols).sort_values(["model", "date"]).reset_index(drop=True)
 
 
 def settle(data_dir, now_utc: datetime = None, *, loader=load_price_panel, log=print) -> dict:
@@ -196,7 +203,9 @@ def settle(data_dir, now_utc: datetime = None, *, loader=load_price_panel, log=p
     s = summary(ledger)
     for m, g in s.groupby("model"):
         log(f"{m}: 정산된 판단 {len(g)}개, Rank IC 평균 {g['ic'].mean():.4f}, "
-            f"상위 10% − 유니버스 평균(비용 전) {g['top_minus_all'].mean():+.2%}/판단")
+            f"상위 10% − 유니버스 평균(비용 전) {g['top_minus_all'].mean():+.2%}/판단, 종목 {g['n'].sum():,}건 "
+            f"(거래정지·상장폐지 평가 {g['marked'].sum():,}건 포함), 진입 불가 {g['no_entry'].sum():,}건, "
+            f"미정산 {g['unsettled'].sum():,}건")
     return {"settled_dates": int(s["date"].nunique()) if len(s) else 0}
 
 
@@ -208,6 +217,8 @@ def main(argv=None) -> int:
     g.add_argument("--forecast", action="store_true")
     g.add_argument("--settle", action="store_true")
     g.add_argument("--dry-run", metavar="YYYY-MM-DD", help="지난 판단일을 실제 데이터로 계산만 하고 기록하지 않음")
+    ap.add_argument("--require-fresh", action="store_true",
+                    help="--forecast에서 D−2 종가가 아직 없으면 실패로 끝냄 (수집을 다시 돌린 뒤의 마지막 시도용)")
     args = ap.parse_args(argv)
     if args.dry_run:
         dry_run(args.data_dir, date.fromisoformat(args.dry_run))
@@ -220,7 +231,8 @@ def main(argv=None) -> int:
     if args.forecast:
         r = forecast(args.data_dir)
         print(f"status={r['status']}")              # 워크플로가 읽는다 (stale이면 KRX 수집을 직접 실행하고 다시 예측)
-        return 0
+        # late = 계산 중에 장이 열려 그달 기록을 놓침. 성공으로 끝내면 빠진 달을 아무도 모른다
+        return 1 if r["status"] == "late" or (r["status"] == "stale" and args.require_fresh) else 0
     settle(args.data_dir)
     return 0
 

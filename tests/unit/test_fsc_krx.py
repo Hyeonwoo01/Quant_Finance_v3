@@ -168,8 +168,8 @@ def test_run_stores_only_in_private_store_and_is_idempotent(private_dir):
     fake, clock = Fake(), Clock(NOW)
     days = [date(2026, 11, 5), date(2026, 11, 6), date(2026, 11, 9)]
     m = KrxRun(client(fake, clock), private_dir, now=clock, version="test").run(days)
-    assert m.status == "ok" and m.counts["added"] == 3 and m.counts["days"] == 2 and m.counts["not_yet"] == 1
-    assert "2026-11-05: 아직 자료 없음" in m.warnings[0]
+    assert m.counts["added"] == 3 and m.counts["days"] == 2 and m.counts["not_yet"] == 1
+    assert m.status == "partial" and "2026-11-05: 아직 자료 없음" in m.errors[0]   # 11/9 자료까지 나온 때라 밀린 날이다
     files = sorted(p.name for p in (private_dir / "pit_versions" / SERIES_PRICE).iterdir())
     assert files == ["2026-11-06.parquet", "2026-11-09.parquet"]               # 일별 시세는 Parquet
     for p in private_dir.rglob("*"):                                           # 인증키는 어디에도 남지 않는다
@@ -205,6 +205,30 @@ def test_scheduled_collect_does_not_call_days_already_stored(private_dir, monkey
     assert [c[1]["basDt"] for c in fake.calls] == ["20261109"]
     out = capsys.readouterr().out
     assert "'skipped_existing': 1" in out and "'added': 2" in out
+
+
+def test_day_still_empty_after_next_day_is_due_fails_the_run(private_dir, monkeypatch, capsys):
+    """방금 나올 차례인 날이 비면 경고로 넘기고, 그 다음 날이 나올 때까지도 비어 있으면 실패로 끝낸다.
+    금융위원회 자료가 끊겨도 수집이 계속 초록으로 보이던 문제."""
+    from orchestration import krx_daily
+    fake, clock = Fake(), Clock(NOW)
+    fake.days["20261110"] = []
+    del fake.days["20261109"]
+    monkeypatch.setenv("DATA_GO_KR_KEY", KEY)
+    monkeypatch.setattr(krx_daily, "FscClient", lambda key, budget: client(fake, clock))
+    monkeypatch.setattr(krx_daily, "KrxRun", lambda src, d: KrxRun(src, d, now=clock, version="test"))
+    monkeypatch.setattr(krx_daily, "published_sessions", lambda now, n: published_sessions(clock(), 2))
+    args = ["--source", "fsc", "--data-dir", str(private_dir)]
+    assert krx_daily.main(args) == 0                                          # 11/10 14:23: 11/9 자료가 조금 늦음
+    assert "경고: 2026-11-09: 아직 자료 없음" in capsys.readouterr().out
+    clock.t = NOW + timedelta(days=1)                                         # 11/11 14:23: 11/10도 나올 때가 됨
+    assert krx_daily.main(args) == 1
+    out = capsys.readouterr().out
+    assert "오류: 2026-11-09: 아직 자료 없음" in out and "경고: 2026-11-10: 아직 자료 없음" in out
+    fake.days["20261110"] = [row(SAMSUNG, "005930", "삼성전자", 71000, day="20261110")]
+    assert krx_daily.main(args) == 1 and "'added': 1" in capsys.readouterr().out     # 다른 날을 받아도 밀린 날은 실패
+    fake.days["20261109"] = [row(SAMSUNG, "005930", "삼성전자", 71000)]
+    assert krx_daily.main(args) == 0
 
 
 def test_public_store_gets_nothing_not_even_a_call(tmp_path):
