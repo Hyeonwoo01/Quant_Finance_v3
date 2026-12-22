@@ -196,6 +196,7 @@ def test_stage_two_is_one_trial_compared_with_the_same_first_model(replayed, mon
     old, new = (c["dev"][m]["neutral"]["mean"] for m in ("chg_ridge", "chg_ridge_ev"))
     assert old == c1["dev"]["chg_ridge"]["neutral"]["mean"]                       # 비교 대상은 1단계와 같은 점수다
     assert c["gain"]["dev"]["chg_ridge_ev"]["mean"] == pytest.approx(new - old)
+    assert set(c["verdict"]["models"]) == {"chg_ridge_ev"}                         # 이미 판정한 1단계 모델은 다시 판정하지 않는다
     passed = "chg_ridge_ev" if c["verdict"]["models"]["chg_ridge_ev"]["pass"] else None
     assert passed and c["verdict"]["chosen"] == M.final_choice(passed, c["gain"]["dev"])
 
