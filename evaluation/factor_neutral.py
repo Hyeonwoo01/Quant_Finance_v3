@@ -204,14 +204,14 @@ def summarize_portfolio(x: pd.DataFrame) -> dict:
 
 # ---------- 예측 재현 ----------
 
-def predict(df: pd.DataFrame, folds: list, log=print) -> pd.DataFrame:
-    """폴드마다 H1·H2와 점검용 모델의 점수를 붙인 검증 표본."""
+def predict(df: pd.DataFrame, folds: list, log=print, placebo: bool = True) -> pd.DataFrame:
+    """폴드마다 H1·H2와 (placebo면) 점검용 모델의 점수를 붙인 검증 표본."""
     parts_needed = sorted({m for _, _, parts in V.CANDIDATES for m in parts})
     out = []
     for f in folds:
         tr, te = split(df, f)
         te = te.copy()
-        for tag, feats in (("", FEATURES), (PLACEBO, STYLE)):
+        for tag, feats in (("", FEATURES), (PLACEBO, STYLE))[: 1 + placebo]:
             cache = {m: fit_predict(m, tr, te, list(feats), target="ret") for m in parts_needed}
             for _, name, parts in V.CANDIDATES:
                 q = combine([cache[m] for m in parts]) if len(parts) > 1 else cache[parts[0]]
