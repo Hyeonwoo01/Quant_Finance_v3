@@ -152,8 +152,13 @@ def test_changes_made_while_trading_is_halted_are_counted_on_the_day_it_resumes(
     assert np.allclose(g[252:304], 0) and np.allclose(g[304:556], np.log(2)) and np.allclose(g[556:], 0)
     g, log = growth({300: (1.2, 1), 304: (5, 1 / 5)}, halt=halt)                     # 전환과 분할이 함께면 크기가 맞는 쪽에 붙인다
     assert np.allclose(g[304:556], np.log(1.2)) and [x[2] for x in log] == ["same_day", "left"]
+    g, _ = growth({300: (1 / 10, 1), 302: (0.9, 1), 304: (1, 1 / 0.9)}, halt=halt)   # 계수는 크기가 가장 가까운 변화에 붙인다
+    assert np.allclose(g[252:], 0)
     g, _ = growth({300: (5, 1)}, halt=range(300, 600))                               # 다시 거래되지 않으면 세지 않는다
     assert np.allclose(g[252:], 0)
+    a, b = stock([1e6] * 5 + [2e6] * 5, np.ones(10)), stock([1e6] * 10, np.ones(10), code="000002")
+    a.loc[5:, "volume"] = 0.0
+    assert (C.share_changes(pd.concat([a, b], ignore_index=True)) == 0).all()        # 다음 종목으로 넘어가지 않는다
     # 거래 중에 전환된 주식은 나중의 권리락으로 지우지 않는다. 권리락은 자기 상장(340)을 기다린다
     g, _ = growth({300: (1.2, 1), 310: (1, 1 / 1.18), 340: (1.18, 1)}, halt=range(305, 308))
     assert np.allclose(g[300:552], np.log(1.2)) and np.allclose(g[552:], 0)
