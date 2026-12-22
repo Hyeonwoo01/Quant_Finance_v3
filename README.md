@@ -10,7 +10,8 @@
 
 > **English summary.** A research platform that adds US/global industry and macro data to Korean equity analysis and
 > tests, strictly point-in-time, whether that information actually improves forecasts, risk and valuation.
-> The current code is the data foundation: purpose-based data licensing gates, an append-only point-in-time store
+> The current code covers the data foundation and return prediction models. The data foundation includes
+> purpose-based data licensing gates, an append-only point-in-time store
 > with revisions, exchange-calendar time alignment, a point-in-time security master, and daily GitHub Actions jobs
 > that collect OpenDART filings/financials/segments and public industry & macro series. Data whose licence forbids
 > redistribution (Korean exchange prices) is written only to a separate private repository, enforced in code.
