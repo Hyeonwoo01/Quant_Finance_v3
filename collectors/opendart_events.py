@@ -9,7 +9,10 @@
 import json
 import re
 from datetime import datetime
+from pathlib import Path
 from typing import Iterable, Optional
+
+import pandas as pd
 
 from collectors.opendart import parse_rcept_dt, split_tags
 from collectors.opendart_history import SOURCE_URL
@@ -22,7 +25,22 @@ EVENTS = {"유상증자결정": "rights_issue", "유무상증자결정": "rights
           "자기주식취득결정": "buyback", "자기주식취득신탁계약체결결정": "buyback_trust", "자기주식처분결정": "treasury_sale",
           "주식소각결정": "cancellation", "영업(잠정)실적(공정공시)": "prelim_earnings",
           "연결재무제표기준영업(잠정)실적(공정공시)": "prelim_earnings"}
+TYPES = ("B", "I002", "I001")                      # 주요사항보고, 공정공시, 수시공시
+FIRST, LAST = "2015-01", "2026-10"                 # 받는 접수월. 그 뒤 공시는 매일 수집(dart_filings)에 있다
+SCAN_STATE = "state/dart_events_scan.json"         # 유형마다 목록을 빠짐없이 받은 달
 _MAJOR = re.compile(r"^주요사항보고서\((.+)\)$")
+
+
+def finished_months(data_dir) -> dict:
+    p = Path(data_dir) / SCAN_STATE
+    d = json.loads(p.read_text()) if p.exists() else {}
+    return {t: list(d.get(t, [])) for t in TYPES}
+
+
+def missing_months(data_dir) -> dict:
+    """유형마다 아직 다 받지 못한 달. 모두 비어 있어야 과거 사건 공시를 빠짐없이 가진 것이다."""
+    months = [str(m) for m in pd.period_range(FIRST, LAST, freq="M")]
+    return {t: [m for m in months if m not in done] for t, done in finished_months(data_dir).items()}
 
 
 def event_name(report_nm: str) -> tuple[str, tuple]:

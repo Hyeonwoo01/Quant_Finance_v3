@@ -1,4 +1,4 @@
-"""새 모델 1단계 시험: 합격 기준을 적힌 대로 적용하는지, 심어 둔 실적 효과를 찾는지, 떨어지면 마지막 구간을 보지 않는지. 합성 데이터."""
+"""새 모델 시험(1·2단계): 합격 기준을 적힌 대로 적용하는지, 심어 둔 실적 효과를 찾는지, 떨어지면 마지막 구간을 보지 않는지. 합성 데이터."""
 from datetime import date
 
 import numpy as np
@@ -61,8 +61,9 @@ def test_measured_ic_excludes_what_h1_and_h2_already_know(monkeypatch):
     assert out["new"]["blend_minus_h1"]["base"] == pytest.approx(x["blend"]["ann_net"] - x["h1"]["ann_net"]) and x["blend"] != x["alone"]
 
 
-def world(effect, seed=0):
-    """분기 보고서의 이익 변화 z가 접수 뒤 60세션 동안 수익률을 effect만큼 끌고 가는 시세와 보고서."""
+def world(effect, seed=0, event_effect=0.0):
+    """분기 보고서의 이익 변화 z가 접수 뒤 60세션 동안 수익률을 effect만큼 끌고 가는 시세와 보고서.
+    희석 공시를 낸 종목은 그 뒤 120세션 동안 날마다 event_effect만큼 덜 오른다."""
     panel = style_panel(n_codes=130, start=date(2017, 1, 2), end=date(2021, 3, 31), seed=seed)
     panel["shares"], rng = 1e6, np.random.default_rng(seed + 1)
     days, codes = pd.DatetimeIndex(sorted(panel["date"].unique())), sorted(panel["code"].unique())
@@ -77,13 +78,20 @@ def world(effect, seed=0):
                 fin.append({"corp_code": f"c{c}", "stock_code": c, "bsns_year": y, "reprt_code": reprt, "fs_div": "CFS", "assets_amt": 1000.0,
                             "bt_available_at": dart_available_at(date.fromisoformat(filed)), **amt})
                 first.append((f"c{c}", pd.Timestamp(end), c, pd.Timestamp(filed)))
+    filings = []
+    for c in codes:
+        for i in sorted(rng.choice(len(days) - 130, size=3, replace=False)):
+            filings.append((c, "convertible", "dilution", days[i], dart_available_at(days[i].date())))
+            drift.iloc[i + 1:i + 121, codes.index(c)] -= event_effect
+        filings.append((c, "buyback", "payout", days[(37 * int(c)) % (len(days) - 5)], dart_available_at(days[(37 * int(c)) % (len(days) - 5)].date())))
     add = drift.cumsum().stack().rename("add").rename_axis(["date", "code"])
     level = np.exp(panel.join(add, on=["date", "code"])["add"])
     before = np.exp(panel.join(drift.cumsum().shift(1, fill_value=0.0).stack().rename("b").rename_axis(["date", "code"]), on=["date", "code"])["b"])
     for col, k in (("open", before), ("high", level), ("low", before), ("close", level), ("base", before), ("mktcap", level), ("value", level)):
         panel[col] = panel[col] * k
     panel["high"], panel["low"] = panel[["open", "close"]].max(axis=1), panel[["open", "close"]].min(axis=1)
-    return panel, pd.DataFrame(fin), pd.DataFrame(first, columns=["corp_code", "end", "code", "first_dt"])
+    return (panel, pd.DataFrame(fin), pd.DataFrame(first, columns=["corp_code", "end", "code", "first_dt"]),
+            pd.DataFrame(filings, columns=["code", "event", "signal", "first_dt", "bt_available_at"]))
 
 
 @pytest.fixture
@@ -101,10 +109,16 @@ def light(monkeypatch, tmp_path):
     return tmp_path, used
 
 
-def go(tmp_path, monkeypatch, effect):
-    panel, fin, first = world(effect)
+def use(monkeypatch, fin, first, filings, missing=()):
     monkeypatch.setattr(M, "load_fin_hist", lambda public, links: fin)
     monkeypatch.setattr(C, "load_first_filings", lambda public, links: first)
+    monkeypatch.setattr(C, "load_filings", lambda public, links: filings)
+    monkeypatch.setattr(M, "missing_months", lambda public: {"B": list(missing), "I001": []})
+
+
+def go(tmp_path, monkeypatch, effect, stage=1, event_effect=0.0):
+    panel, *tables = world(effect, event_effect=event_effect)
+    use(monkeypatch, *tables)
     seen = {}
 
     def loader(data_dir, start, end):
@@ -112,7 +126,7 @@ def go(tmp_path, monkeypatch, effect):
         return panel[panel["date"] <= pd.Timestamp(end)]
     kw = dict(loader=loader, registered_first=date(2018, 4, 2), first_test=date(2018, 7, 2), vault_start=date(2019, 12, 2),
               last_decision=date(2020, 11, 30), log=lambda s: None)
-    return M.run(tmp_path, tmp_path, **kw), kw, seen
+    return M.run(tmp_path, tmp_path, stage, **kw), kw, seen
 
 
 def remember(tmp_path, out, after=None):
@@ -136,17 +150,17 @@ def test_planted_earnings_effect_is_found_and_the_last_period_is_opened_once(lig
     assert abs(c["parts"]["s_share_growth"]["neutral"]["mean"]) < 0.02 or np.isnan(c["parts"]["s_share_growth"]["neutral"]["mean"])
 
     remember(tmp_path, out)
-    c = M.run(tmp_path, tmp_path, **kw)["change_model"]
+    c = M.run(tmp_path, tmp_path, 1, **kw)["change_model"]
     assert c["verdict"] is None and not any(x["same"] for x in c["replay"]["after"].values())     # 마지막 구간의 재현도 대조한다
     remember(tmp_path, out, after={m: x["ic"] for m, x in c["replay"]["after"].items()})
     n = len(used)
-    out = M.run(tmp_path, tmp_path, **kw)
+    out = M.run(tmp_path, tmp_path, 1, **kw)
     v = out["change_model"]["verdict"]
-    assert v["chosen"] in M.MODELS and v["models"][v["chosen"]]["after_stat"]["mean"] > 0.05
+    assert v["chosen"] in M.TRIALS[1] and v["models"][v["chosen"]]["after_stat"]["mean"] > 0.05
     late = [d for _, d in used[n:] if d >= pd.Timestamp("2019-12-02")]
     assert len(late) == 3                                                       # 두 모델이 통과해도 한 번만 예측한다 (모델 3개 × 폴드 1개)
-    assert out["series"].keys() == set(M.MODELS) and out["prior_trials_same_target"] == 6        # 실행마다 시행 2개
-    assert {t["model"] for t in trials(ExperimentRegistry(tmp_path).all())} == set(M.MODELS)     # 후보 선택 집계에도 들어간다
+    assert out["series"].keys() == set(M.TRIALS[1]) and out["prior_trials_same_target"] == 6        # 실행마다 시행 2개
+    assert {t["model"] for t in trials(ExperimentRegistry(tmp_path).all())} == set(M.TRIALS[1])     # 후보 선택 집계에도 들어간다
     text = M.report(out)
     assert "합격" in text and "전자공시시스템" in text and "000001" not in text
     assert seen["end"] == F.calendar(F.KR_VENUE).session_offset(pd.Timestamp("2020-11-30"), 21).date()
@@ -164,6 +178,52 @@ def test_without_an_effect_the_last_period_stays_closed(light, monkeypatch):
     assert "계산하지 않음" in M.report(out)
 
 
+@pytest.fixture
+def replayed(light, monkeypatch):
+    """H1·H2 재현 대조는 위의 1단계 시험에서 확인하므로, 2단계 시험에서는 늘 맞는 것으로 둔다."""
+    monkeypatch.setattr(F, "recorded_ic", lambda records: {(k, m): 0.0 for k in ("dev", "after") for m in (M.H1, M.H2)})
+    monkeypatch.setattr(F, "REPRO_TOL", 1.0)
+    return light[0]
+
+
+@pytest.mark.filterwarnings("ignore:invalid value encountered")
+def test_stage_two_is_one_trial_compared_with_the_same_first_model(replayed, monkeypatch):
+    c1 = go(replayed, monkeypatch, effect=0.004)[0]["change_model"]
+    out = go(replayed, monkeypatch, effect=0.004, stage=2)[0]
+    c = out["change_model"]
+    assert out["models"] == ["chg_ridge_ev"] and out["features"][-2:] == ["dilution", "payout"] and set(out["series"]) == {"chg_ridge_ev"}
+    assert out["prior_trials_same_target"] == 2 + 1                                # 1단계 2개 + 2단계 1개
+    old, new = (c["dev"][m]["neutral"]["mean"] for m in ("chg_ridge", "chg_ridge_ev"))
+    assert old == c1["dev"]["chg_ridge"]["neutral"]["mean"]                       # 비교 대상은 1단계와 같은 점수다
+    assert c["gain"]["dev"]["chg_ridge_ev"]["mean"] == pytest.approx(new - old)
+    assert set(c["verdict"]["models"]) == {"chg_ridge_ev"}                         # 이미 판정한 1단계 모델은 다시 판정하지 않는다
+    passed = "chg_ridge_ev" if c["verdict"]["models"]["chg_ridge_ev"]["pass"] else None
+    assert passed and c["verdict"]["chosen"] == M.final_choice(passed, c["gain"]["dev"])
+
+
+def test_the_simpler_model_stays_unless_the_gain_is_clear():
+    # 효과가 없어도 평균은 우연히 높게 나올 수 있으므로 짝지은 차이의 t로 정한다
+    for t, chosen in ((3.0, "chg_ridge_ev"), (1.66, "chg_ridge_ev"), (1.65, "chg_ridge"), (-2.0, "chg_ridge"), (float("nan"), "chg_ridge")):
+        assert M.final_choice("chg_ridge_ev", {"chg_ridge_ev": {"mean": 0.002, "t_nw": t}}) == chosen
+    assert M.final_choice(None, {"chg_ridge_ev": {"mean": 0.1, "t_nw": 9.0}}) == "chg_ridge"            # 네 기준에서 떨어지면 바꾸지 않는다
+
+
+@pytest.mark.filterwarnings("ignore:invalid value encountered")
+def test_stage_two_adopts_planted_filing_effect(replayed, monkeypatch):
+    out = go(replayed, monkeypatch, effect=0.004, stage=2, event_effect=0.004)[0]
+    c = out["change_model"]
+    assert c["verdict"]["chosen"] == "chg_ridge_ev" and c["parts"]["s_dilution"]["neutral"]["mean"] > 0.05
+    assert c["gain"]["dev"]["chg_ridge_ev"]["mean"] > 0.02 and "after" in c["gain"]
+    assert "2단계" in M.report(out) and "chg_ridge_ev − chg_ridge" in M.report(out)
+
+
+def test_stage_two_waits_for_the_complete_filing_list(light, monkeypatch):
+    panel, *tables = world(0.0)
+    use(monkeypatch, *tables, missing=["2024-05"])
+    with pytest.raises(RuntimeError, match="다 받지 못해"):
+        M.run(light[0], light[0], 2, loader=lambda d, s, e: panel, log=lambda s: None)
+
+
 def test_ridge_learns_only_from_dates_with_quarterly_signals(monkeypatch):
     days = pd.bdate_range("2015-01-05", "2018-12-31", freq="21B")
     rng = np.random.default_rng(0)
@@ -178,7 +238,7 @@ def test_ridge_learns_only_from_dates_with_quarterly_signals(monkeypatch):
     monkeypatch.setattr(M, "fit_predict", spy)
     monkeypatch.setattr(F, "predict", lambda sample, folds, log, placebo: sample.assign(**{M.H1: 1.0 * sample.index, M.H2: -1.0 * sample.index}))
     folds = M.make_folds(s["date"], first_test=M.FIRST_TEST, vault_start=date(2019, 1, 1), embargo_sessions=M.EMBARGO_SESSIONS)
-    p, _ = M.score(s, [], folds, lambda x: None)
+    p, _ = M.score(s, [], folds, M.TRIALS[1], lambda x: None)
     (model, lo, hi, feats), = seen
     assert model == "ridge" and feats == list(C.SIGNALS) and lo >= pd.Timestamp("2016-06-01")
     assert hi + pd.Timedelta(days=33) < pd.Timestamp("2018-01-01")               # 정답이 나온 표본만
@@ -187,23 +247,25 @@ def test_ridge_learns_only_from_dates_with_quarterly_signals(monkeypatch):
 
 def test_check_prints_counts_without_returns(light, monkeypatch):
     tmp_path, _ = light
-    panel, fin, first = world(0.0)
-    monkeypatch.setattr(M, "load_fin_hist", lambda public, links: fin)
-    monkeypatch.setattr(C, "load_first_filings", lambda public, links: first)
+    panel, *tables = world(0.0)
+    use(monkeypatch, *tables, missing=["2015-01", "2015-02"])                                        # 점검은 다 모이기 전에도 볼 수 있다
     panel.loc[(panel["code"] == "000003") & (panel["date"] >= "2019-01-02"), "shares"] *= 1.5       # 증자 한 건
     i = panel.index[(panel["code"] == "000004") & (panel["date"] == "2019-03-04")]
     panel.loc[i, "factor"] = 0.9                                                                     # 상장이 없는 권리락
     panel = panel[(panel["code"] != "000005") | (panel["date"] < "2020-01-02")]                      # 상장폐지
     details = {}
     kw = dict(loader=lambda d, s, e: panel, vault_start=date(2019, 12, 2), last_decision=date(2020, 11, 30))
-    df, _ = M.load(tmp_path, tmp_path, details=details, **kw)
+    df, _ = M.load(tmp_path, tmp_path, 2, details=details, **kw)
     assert df.loc[df["code"] == "000005", "delisted"].all() and not df.loc[df["code"] == "000003", "delisted"].any()
     text = M.check(df.drop(columns=[c for c in df if c.startswith("ret")]), details)
     assert "dropped" in text and "IC" not in text and "000003" not in text and "판단일" in text
+    assert "받지 못한 달: {'B': 2}" in text and "convertible" in text and "payout" in text
     assert len(details["audit"]) == M.AUDIT_DAYS and all(n > 400 and bad == 0 for _, n, bad in details["audit"])
 
-    honest = C.earnings_at                                                       # 아직 접수되지 않은 보고서를 쓰면 검사가 잡는다
-    monkeypatch.setattr(C, "earnings_at", lambda reports, day, cutoff: honest(reports, day, cutoff + pd.Timedelta(days=30)))
     monkeypatch.setattr(M, "AUDIT_DAYS", 12)
-    M.load(tmp_path, tmp_path, details=details, **kw)
-    assert sum(bad for _, _, bad in details["audit"]) > 0
+    for name in ("earnings_at", "recent_filers"):                                # 아직 접수되지 않은 보고서나 공시를 쓰면 검사가 잡는다
+        honest = getattr(C, name)
+        with monkeypatch.context() as leak:
+            leak.setattr(C, name, lambda t, day, cutoff: honest(t, day, cutoff + pd.Timedelta(days=30)))
+            M.load(tmp_path, tmp_path, 2, details=details, **kw)
+        assert sum(bad for _, _, bad in details["audit"]) > 0, name

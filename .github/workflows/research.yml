@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "experiment = 실험(기록에 남음), coverage = 재무 커버리지 생존/상장폐지 점검, select = 가이드 8-5 규칙으로 Vault 후보 선택(실험 기록만 읽음), vault = 확정된 사전 등록대로 Vault 평가 한 번(두 번째부터 거부), links = 상장폐지 회사 고유번호→과거 종목코드 연결표(비공개), neutral = 고정된 H1·H2에서 소형주·저변동성 효과를 뺀 예측력 진단(새 시행 아님), change-check = 실적 변화·주식 수 변화 신호 점검(수익률을 쓰지 않음), change = 그 신호를 쓰는 새 모델의 1단계 시험(가이드 8-5 계획대로 한 번)"
+        description: "experiment = 실험(기록에 남음), coverage = 재무 커버리지 생존/상장폐지 점검, select = 가이드 8-5 규칙으로 Vault 후보 선택(실험 기록만 읽음), vault = 확정된 사전 등록대로 Vault 평가 한 번(두 번째부터 거부), links = 상장폐지 회사 고유번호→과거 종목코드 연결표(비공개), neutral = 고정된 H1·H2에서 소형주·저변동성 효과를 뺀 예측력 진단(새 시행 아님), change-check = 실적 변화·주식 수 변화·희석/환원 공시 신호 점검(수익률을 쓰지 않음), change = 그 신호를 쓰는 새 모델의 시험(가이드 8-5 계획대로 단계마다 한 번)"
         type: choice
         options: [experiment, coverage, select, vault, links, neutral, change-check, change]
         default: experiment
@@ -48,6 +48,11 @@ on:
         type: choice
         options: [v1, v2]
         default: v1
+      stage:
+        description: "change·change-check 모드의 단계: 1 = 실적·주식 수 변화, 2 = 희석/환원 공시를 더한 모델"
+        type: choice
+        options: ["1", "2"]
+        default: "2"
       train_start:
         description: "학습을 이 날짜 이후 판단일로만 (비우면 처음부터). 검증 폴드는 first_test부터 그대로"
         default: ""
@@ -111,14 +116,18 @@ jobs:
         run: |
           grep -m1 "model name" /proc/cpuinfo        # 같은 자료·코드라도 CPU에 따라 IC가 조금 달라질 수 있다 (가이드 8-5 재현 메모)
           python -m evaluation.factor_neutral --data-dir private_data
-      - name: 실적 변화·주식 수 변화 신호 점검 (수익률을 쓰지 않음)
+      - name: 새 모델의 신호 점검 (수익률을 쓰지 않음)
         if: inputs.mode == 'change-check'
-        run: python -m evaluation.change_model --data-dir private_data --public-dir public_data --check
-      - name: 새 모델 1단계 시험 (가이드 8-5 계획대로)
+        env:
+          STAGE: ${{ inputs.stage }}
+        run: python -m evaluation.change_model --data-dir private_data --public-dir public_data --stage "$STAGE" --check
+      - name: 새 모델의 시험 (가이드 8-5 계획대로)
         if: inputs.mode == 'change'
+        env:
+          STAGE: ${{ inputs.stage }}
         run: |
           grep -m1 "model name" /proc/cpuinfo        # 같은 자료·코드라도 CPU에 따라 IC가 조금 달라질 수 있다 (가이드 8-5 재현 메모)
-          python -m evaluation.change_model --data-dir private_data --public-dir public_data
+          python -m evaluation.change_model --data-dir private_data --public-dir public_data --stage "$STAGE"
       - name: 실험
         if: inputs.mode == 'experiment'
         env:
