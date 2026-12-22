@@ -20,15 +20,12 @@ import pandas as pd
 
 from collectors.base_client import BudgetExhausted, CallBudget, CollectorError
 from collectors.opendart import OpenDartClient, OpenDartError
-from collectors.opendart_events import EVENTS, SERIES_EVENTS, event_name, event_records
+from collectors.opendart_events import EVENTS, FIRST, LAST, SCAN_STATE, SERIES_EVENTS, TYPES, event_name, event_records, finished_months
 from core.source_registry import OPENDART_LIST
 from orchestration.dart_history import HistoryRun
 from storage.manifests import BatchManifest
 from storage.pit_store import PITFileStore, by_period_month
 
-TYPES = ("B", "I002", "I001")
-FIRST, LAST = "2015-01", "2026-10"
-SCAN_STATE = "state/dart_events_scan.json"
 SIMILAR = ("증자결정", "사채권발행", "자기주식", "소각결정", "잠정")        # 사건과 비슷한데 가려내지 못한 이름을 로그에서 확인한다
 
 
@@ -39,10 +36,6 @@ class EventRun(HistoryRun):
         self.pit = PITFileStore(self.data_dir, self.registry, partitions={SERIES_EVENTS: by_period_month},
                                 parquet_series=(SERIES_EVENTS,))
         self.state = self.data_dir / SCAN_STATE
-
-    def done(self) -> dict:
-        d = json.loads(self.state.read_text()) if self.state.exists() else {}
-        return {t: list(d.get(t, [])) for t in TYPES}
 
     def _month(self, t: str, month: pd.Period, m: BatchManifest, others: Counter) -> bool:
         """한 유형·한 달. 목록을 빠짐없이 받았으면 True."""
@@ -76,7 +69,7 @@ class EventRun(HistoryRun):
         started, stop_at = self.now(), self.clock() + minutes * 60
         m = BatchManifest.start(run_id=f"{started:%Y%m%dT%H%M%SZ}-events", contract=OPENDART_LIST, code_version=self.version,
                                 now=started, target={"types": list(TYPES), "months": [FIRST, LAST]})
-        done, others = self.done(), Counter()
+        done, others = finished_months(self.data_dir), Counter()
         todo = [(t, p) for t in TYPES for p in pd.period_range(FIRST, LAST, freq="M") if str(p) not in done[t]]
         try:
             for t, month in todo:

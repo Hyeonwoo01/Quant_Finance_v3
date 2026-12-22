@@ -6,6 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from collectors.opendart_events import SERIES_EVENTS, event_records
 from collectors.opendart_history import SERIES_REPORT_INDEX, index_records, report_rows
 from core.calendar_align import dart_available_at, kr_decision_cutoff
 from core.source_registry import default_registry
@@ -162,6 +163,33 @@ def test_changes_made_while_trading_is_halted_are_counted_on_the_day_it_resumes(
     # 거래 중에 전환된 주식은 나중의 권리락으로 지우지 않는다. 권리락은 자기 상장(340)을 기다린다
     g, _ = growth({300: (1.2, 1), 310: (1, 1 / 1.18), 340: (1.18, 1)}, halt=range(305, 308))
     assert np.allclose(g[300:552], np.log(1.2)) and np.allclose(g[552:], 0)
+
+
+def test_filings_are_new_decisions_of_the_company_only(tmp_path):
+    def row(name, no, day="20210104", corp="00000001", stock="000001"):
+        return {"corp_code": corp, "corp_name": "회사", "stock_code": stock, "report_nm": name, "rcept_no": no, "rcept_dt": day, "rm": "정"}
+    rows = [row("주요사항보고서(유상증자결정)", "1"), row("[기재정정]주요사항보고서(유상증자결정)", "2", "20210301"),
+            row("[첨부정정]주요사항보고서(유상증자결정)", "3", "20210302"), row("[첨부추가]주요사항보고서(전환사채권발행결정)", "4"),
+            row("주요사항보고서(교환사채권발행결정)", "5"), row("주요사항보고서(자기주식처분결정)", "6"), row("영업(잠정)실적(공정공시)", "7"),
+            row("주요사항보고서(자기주식취득신탁계약체결결정)", "8", corp="00000002", stock=""), row("주식소각결정", "9", corp="00000003", stock="")]
+    store = PITFileStore(tmp_path, default_registry(), partitions={SERIES_EVENTS: by_period_month}, parquet_series=(SERIES_EVENTS,))
+    store.append(event_records(rows, contract_id="opendart_list_v1", raw_sha="a" * 64, ingested_at_utc=datetime(2026, 12, 22, tzinfo=timezone.utc)))
+    f = C.load_filings(tmp_path, {"00000002": "000002"})
+    assert sorted(zip(f["code"], f["event"], f["signal"])) == [("", "cancellation", "payout"), ("000001", "convertible", "dilution"),
+                                                               ("000001", "rights_issue", "dilution"), ("000002", "buyback_trust", "payout")]
+    assert (f["bt_available_at"] == dart_available_at(date(2021, 1, 4))).all()      # 접수 다음 세션 08:30
+    assert C.load_filings(tmp_path / "없음").empty
+
+
+def test_filing_signals_cover_exactly_the_last_183_days():
+    day = T("2021-07-05")                                                          # 월요일
+    filed = {"000001": day - pd.Timedelta(days=183), "000002": day - pd.Timedelta(days=184),
+             "000003": T("2021-07-02"), "000004": day}                             # 금요일 접수는 월요일 08:30부터, 당일 접수는 아직
+    f = pd.DataFrame([(c, "convertible", "dilution", d, dart_available_at(d.date())) for c, d in filed.items()]
+                     + [("000005", "buyback", "payout", T("2021-06-01"), dart_available_at(date(2021, 6, 1)))],
+                     columns=["code", "event", "signal", "first_dt", "bt_available_at"])
+    assert C.recent_filers(f, day, kr_decision_cutoff(day)) == {"dilution": {"000001", "000003"}, "payout": {"000005"}}
+    assert C.recent_filers(f, day, kr_decision_cutoff(day) - pd.Timedelta(minutes=1))["dilution"] == {"000001"}
 
 
 def price_panel(r, market, start=date(2020, 1, 2)):

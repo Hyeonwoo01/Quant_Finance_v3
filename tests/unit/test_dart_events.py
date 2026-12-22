@@ -5,7 +5,7 @@ from urllib.parse import urlparse
 
 import pytest
 
-from collectors.opendart_events import SERIES_EVENTS, event_name, event_records
+from collectors.opendart_events import SERIES_EVENTS, event_name, event_records, missing_months
 from core.availability import backtest_available_at
 from core.calendar_align import dart_available_at
 from orchestration import dart_events
@@ -105,3 +105,5 @@ def test_time_limit_stops_before_the_next_month(tmp_path, three_months):
     assert m.counts["months"] == 2                                             # 0분에 시작, 1·2분째는 받고 3분째에 멈춤
     done = json.loads((tmp_path / dart_events.SCAN_STATE).read_text())
     assert done == {"B": ["2020-01", "2020-02"], "I002": [], "I001": []}
+    gaps = missing_months(tmp_path)                                            # 시험은 세 유형 142개월이 모두 끝나야 돈다
+    assert len(gaps["B"]) == 140 and "2020-02" not in gaps["B"] and len(gaps["I001"]) == len(missing_months(tmp_path / "없음")["B"]) == 142

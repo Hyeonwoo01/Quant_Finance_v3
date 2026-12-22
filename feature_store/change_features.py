@@ -6,18 +6,24 @@
   oi_accel       이번 분기 oi_change − 지난 분기 oi_change
   report_return  정기보고서 최초 접수일의 전 세션 종가부터 다음 세션 종가까지, 같은 시장 평균을 뺀 로그 수익률
   share_growth   252세션 동안 상장주식수의 로그 변화 (분할·무상증자·주식배당은 뺀다)
+2단계에서 더하는 신호 (EVENT_SIGNALS):
+  dilution       최근 183일 안에 유상증자·전환사채·신주인수권부사채 발행을 결정했으면 1, 아니면 0
+  payout         최근 183일 안에 자기주식 취득·소각을 결정했으면 1, 아니면 0
 
 시점: 판단일마다 그때 볼 수 있던 보고서만 남기고 처음부터 계산한다. 시세와 주식 수는 H1·H2가 쓰는 마지막 시세 행까지만 쓴다.
 재무 경과일과 결측 여부는 신호로 쓰지 않는다. 지금 받은 과거 재무는 나중에 정정된 보고서가 정정일에야 나타나서,
 두 가지에는 앞으로 정정될 회사라는 미래 정보가 섞인다. 결측은 중간 순위(0)가 된다.
 """
+import json
 from itertools import groupby
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
+from collectors.opendart_events import SERIES_EVENTS
 from collectors.opendart_history import SERIES_REPORT_INDEX, period_end_of, rows_from_records
+from core.availability import backtest_available_at
 from engines.prediction_engine import cross_sectional_rank
 from feature_store.fundamental_features import SCALE_JUMP
 from storage.pit_store import read_parquet
@@ -26,6 +32,12 @@ SIGNALS = {"oi_change": 1, "ni_change": 1, "oi_accel": 1, "report_return": 1, "s
 BUNDLES = {"earnings": ("oi_change", "ni_change"), "accel": ("oi_accel",), "reaction": ("report_return",),
            "shares": ("share_growth",)}
 CHANGE_VERSION = "chg_v1"
+EVENT_SIGNALS = {"dilution": -1, "payout": 1}
+EVENT_KINDS = {"rights_issue": "dilution", "convertible": "dilution", "warrant_bond": "dilution",
+               "buyback": "payout", "buyback_trust": "payout", "cancellation": "payout"}
+EVENT_VERSION = "ev_v1"
+EVENT_WINDOW = pd.Timedelta(days=183)
+CORRECTIONS = {"기재정정", "첨부정정"}      # 이미 낸 공시를 고친 것이라 새 결정으로 세지 않는다
 FRESH = pd.Timedelta(days=100)         # 최초 접수일이 이보다 오래된 보고서는 새 소식으로 보지 않는다
 LOOKBACK = pd.Timedelta(days=730)
 WINDOW = 252                           # 주식 수 변화를 재는 세션 수
@@ -99,13 +111,13 @@ def report_return_at(returns: pd.DataFrame, day: pd.Timestamp, cutoff: pd.Timest
     return pd.DataFrame({"code": last["code"], "report_return": last["report_return"].where(last["return_at"] <= cutoff)})
 
 
-def share_changes(panel: pd.DataFrame, events: list = None) -> np.ndarray:
+def share_changes(panel: pd.DataFrame, log: list = None) -> np.ndarray:
     """행마다 그날 주식 수의 로그 변화 가운데 분할·무상증자·주식배당이 아닌 몫 (패널은 종목·날짜 순).
 
     조정 계수(기준가 ÷ 전일 종가)는 권리락·배당락 날에 바뀌지만 새 주식은 몇 주에서 몇 달 뒤에 상장된다. 계수를 바로
     더하면 그동안 주식 수가 줄어든 것처럼 보이므로, 그날 바뀐 주식 수로 설명되는 계수만 그날 붙인다. 거래가 멈춘 동안의
     변화와 계수는 거래가 다시 시작된 날에 함께 센다 (멈춘 동안 주식 수가 먼저 바뀌고 기준가는 재개일에 바뀌기도 한다).
-    events를 주면 (행 번호, 로그 크기, 무엇, 세션 수)를 더한다. 계수는 same_day·halted·later(같은 날, 멈춘 동안, 나중에 바뀐
+    log를 주면 (행 번호, 로그 크기, 무엇, 세션 수)를 더한다. 계수는 same_day·halted·later(같은 날, 멈춘 동안, 나중에 바뀐
     주식 수에 붙음. 세션 수 = 주식 수가 바뀐 행 − 계수 행)와 dropped(짝이 없어 버림), 주식 수는 left(계수로 설명되지 않고
     남은 변화)와 split_off(소각으로 세지 않은 큰 감소)다."""
     code, n = panel["code"].to_numpy(), len(panel)
@@ -116,7 +128,7 @@ def share_changes(panel: pd.DataFrame, events: list = None) -> np.ndarray:
     factor[np.abs(factor) < 1e-9] = 0.0
     counted = np.minimum.accumulate(np.where(panel["volume"] > 0, np.arange(n), n)[::-1])[::-1]      # 이 행이나 그 뒤의 첫 거래 행
     resumes = code[np.minimum(counted, n - 1)] == code
-    out, waiting, log = np.zeros(n), [], [] if events is None else events
+    out, waiting, log = np.zeros(n), [], [] if log is None else log
 
     def explains(v, change):                                               # 기준가의 호가 반올림만큼 여유를 둔다
         return v * change < 0 and abs(v) <= 1.25 * abs(change) + 0.005
@@ -147,32 +159,58 @@ def share_changes(panel: pd.DataFrame, events: list = None) -> np.ndarray:
     return out
 
 
-def share_growth(panel: pd.DataFrame, events: list = None) -> pd.DataFrame:
+def share_growth(panel: pd.DataFrame, log: list = None) -> pd.DataFrame:
     """행마다 252세션 동안의 주식 수 변화 (code, feature_date, share_growth)."""
-    total = pd.Series(share_changes(panel, events), index=panel.index).groupby(panel["code"]).cumsum()
+    total = pd.Series(share_changes(panel, log), index=panel.index).groupby(panel["code"]).cumsum()
     return pd.DataFrame({"code": panel["code"], "feature_date": panel["date"],
                          "share_growth": total - total.groupby(panel["code"]).shift(WINDOW)})
 
 
+# ---------- 희석·환원 공시 (2단계) ----------
+
+def load_filings(public_dir, links: dict = None) -> pd.DataFrame:
+    """회사 자신의 희석·환원 결정 공시: code, event, signal, first_dt(접수일), bt_available_at. 정정 공시는 뺀다."""
+    rows = []
+    for p in sorted((Path(public_dir) / "pit_versions" / SERIES_EVENTS).glob("*.parquet")):
+        for r in read_parquet(p):
+            v = json.loads(r.value)
+            if v["event"] in EVENT_KINDS and not CORRECTIONS & set(v["tags"]):
+                rows.append((v["stock_code"] or (links or {}).get(r.entity_id, ""), v["event"], EVENT_KINDS[v["event"]],
+                             pd.Timestamp(v["rcept_dt"]), pd.Timestamp(backtest_available_at(r))))
+    return pd.DataFrame(rows, columns=["code", "event", "signal", "first_dt", "bt_available_at"])
+
+
+def recent_filers(filings: pd.DataFrame, day: pd.Timestamp, cutoff: pd.Timestamp) -> dict:
+    """신호마다 판단일 전 183일 안에 새 결정을 공시한 종목."""
+    seen = filings[(filings["bt_available_at"] <= cutoff) & (filings["first_dt"] >= day - EVENT_WINDOW)]
+    return {s: set(seen.loc[seen["signal"] == s, "code"]) for s in EVENT_SIGNALS}
+
+
 # ---------- 합치기 ----------
 
-def signals_at(df: pd.DataFrame, panel: pd.DataFrame, fin: pd.DataFrame, first: pd.DataFrame, events: list = None) -> pd.DataFrame:
-    """판단 표(date, code, decision_time_utc, feature_date)의 행마다 신호 다섯 개. 행 순서와 색인은 df와 같다."""
+def signals_at(df: pd.DataFrame, panel: pd.DataFrame, fin: pd.DataFrame, first: pd.DataFrame, filings: pd.DataFrame = None,
+               log: list = None) -> pd.DataFrame:
+    """판단 표(date, code, decision_time_utc, feature_date)의 행마다 신호 다섯 개. filings를 주면 공시 신호 두 개를 더한다.
+    행 순서와 색인은 df와 같다."""
     panel = panel.sort_values(["code", "date"], ignore_index=True)
     keys = df[["date", "code", "decision_time_utc", "feature_date"]]
-    out = keys.merge(share_growth(panel, events), on=["code", "feature_date"], how="left", validate="m:1").set_index(df.index)
+    out = keys.merge(share_growth(panel, log), on=["code", "feature_date"], how="left", validate="m:1").set_index(df.index)
     reports, returns = prepare_reports(fin, first), report_returns(panel, first)
     parts = []
     for day, g in out.groupby("date"):
         cutoff = g["decision_time_utc"].iloc[0]
         s = g[["code"]].merge(earnings_at(reports, day, cutoff), on="code", how="left", validate="m:1")
-        parts.append(s.merge(report_return_at(returns, day, cutoff), on="code", how="left", validate="m:1").set_index(g.index))
-    return out.join(pd.concat(parts).drop(columns="code"))[list(SIGNALS)]
+        s = s.merge(report_return_at(returns, day, cutoff), on="code", how="left", validate="m:1").set_index(g.index)
+        if filings is not None:
+            s = s.assign(**{name: s["code"].isin(codes).astype(float) for name, codes in recent_filers(filings, day, cutoff).items()})
+        parts.append(s)
+    return out.join(pd.concat(parts).drop(columns="code"))[[*SIGNALS, *(EVENT_SIGNALS if filings is not None else ())]]
 
 
-def signed_ranks(df: pd.DataFrame) -> pd.DataFrame:
+def signed_ranks(df: pd.DataFrame, signals: dict = None) -> pd.DataFrame:
     """신호마다 판단일 안 순위([-0.5, 0.5], 결측 0)에 방향을 곱한 값. 클수록 더 오를 것으로 본다."""
-    return cross_sectional_rank(df, list(SIGNALS)) * pd.Series(SIGNALS)
+    signals = signals or SIGNALS
+    return cross_sectional_rank(df, list(signals)) * pd.Series(signals)
 
 
 def bundle_scores(df: pd.DataFrame) -> pd.DataFrame:
