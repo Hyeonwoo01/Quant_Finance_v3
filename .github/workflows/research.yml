@@ -2,15 +2,15 @@ name: research
 
 # Sprint 2 실험: Model A(가격·거래량 v1)와 기준선의 Purged Walk-forward (가이드 7장).
 # KRX Open API 시세는 비공개 저장소에만 있으므로 그 저장소를 가져와 돌리고, 실험 기록(experiments/)만 다시 저장한다.
-# 로그에는 모델 성능 요약만 남는다 (시세·종목별 값 없음). Vault 구간(vault_start~)의 시세는 읽지 않는다.
+# 로그에는 모델 성능 요약만 남는다 (시세·종목별 값 없음). Vault 구간(vault_start~)의 시세는 읽지 않는다 (vault·neutral 모드 제외).
 # 필요한 설정: Secrets PRIVATE_DATA_TOKEN, Variables KRX_KEY_VALID_UNTIL (수집 실행이 비공개 저장소에 이용기간을 기록해 둠)
 on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "experiment = 실험(기록에 남음), coverage = 재무 커버리지 생존/상장폐지 점검, select = 가이드 8-5 규칙으로 Vault 후보 선택(실험 기록만 읽음), vault = 확정된 사전 등록대로 Vault 평가 한 번(두 번째부터 거부), links = 상장폐지 회사 고유번호→과거 종목코드 연결표(비공개)"
+        description: "experiment = 실험(기록에 남음), coverage = 재무 커버리지 생존/상장폐지 점검, select = 가이드 8-5 규칙으로 Vault 후보 선택(실험 기록만 읽음), vault = 확정된 사전 등록대로 Vault 평가 한 번(두 번째부터 거부), links = 상장폐지 회사 고유번호→과거 종목코드 연결표(비공개), neutral = 고정된 H1·H2에서 소형주·저변동성 효과를 뺀 예측력 진단(새 시행 아님)"
         type: choice
-        options: [experiment, coverage, select, vault, links]
+        options: [experiment, coverage, select, vault, links, neutral]
         default: experiment
       target:
         description: "예측 타깃 (evaluation/targets.py)"
@@ -106,6 +106,9 @@ jobs:
       - name: Vault 평가 (docs/VAULT_PREREGISTRATION.md 확정본대로, 한 번만)
         if: inputs.mode == 'vault'
         run: python -m evaluation.vault_eval --data-dir private_data
+      - name: 소형주·저변동성 효과를 뺀 예측력 (H1·H2 진단, 가이드 7-8)
+        if: inputs.mode == 'neutral'
+        run: python -m evaluation.factor_neutral --data-dir private_data
       - name: 실험
         if: inputs.mode == 'experiment'
         env:

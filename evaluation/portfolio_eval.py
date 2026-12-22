@@ -30,12 +30,18 @@ def outcome_return(df: pd.DataFrame) -> pd.Series:
     return r
 
 
+def enterable(df: pd.DataFrame) -> pd.Series:
+    """진입할 수 있는 종목: 진입일에 거래가 있고 시가가 상한가가 아님."""
+    return ~(df["entry_no_trade"].fillna(True).astype(bool) | df["entry_limit_up"].fillna(False).astype(bool))
+
+
 def long_only(pred: pd.DataFrame, *, h: int, top: float = 0.1, keep: float = None, notional: float = 1e8,
-              scenario: CostScenario = SCENARIOS[0]) -> pd.DataFrame:
+              scenario: CostScenario = SCENARIOS[0], holdings: list = None) -> pd.DataFrame:
     """판단일별 결과 표: date, n, filled, cash, gross, cost, net, bench, excess, turnover.
 
     keep (교체 완충): 이미 들고 있는 종목은 점수가 상위 keep 비율 안에 있으면 계속 들고 간다 (새로 사는 것은 상위
-    top 안에서만). keep=None이면 top과 같다 (완충 없음). 회전율을 줄여 비용을 낮추는 장치다."""
+    top 안에서만). keep=None이면 top과 같다 (완충 없음). 회전율을 줄여 비용을 낮추는 장치다.
+    holdings: 목록을 주면 판단일마다 보유 종목 표(date, code, w = 투자 비중, r = 손익)를 거기에 더한다."""
     keep = top if keep is None else keep
     rows, prev = [], pd.Series(dtype=float)
     for d, g in pred.sort_values("date").groupby("date"):
@@ -48,7 +54,7 @@ def long_only(pred: pd.DataFrame, *, h: int, top: float = 0.1, keep: float = Non
         n = len(pick)
         w_target = 1.0 / n
         was_held = pick["code"].isin(prev.index[prev > 0]).to_numpy()
-        fillable = ~(pick["entry_no_trade"].fillna(True).astype(bool) | pick["entry_limit_up"].fillna(False).astype(bool))
+        fillable = enterable(pick)
         adv = np.exp(pick["log_adv_21"].to_numpy(dtype=float))
         cap = np.where(np.isfinite(adv), adv * scenario.max_participation / (notional * w_target), 0.0)
         frac = np.where(fillable, np.minimum(1.0, cap), 0.0)
@@ -57,6 +63,8 @@ def long_only(pred: pd.DataFrame, *, h: int, top: float = 0.1, keep: float = Non
         r = outcome_return(pick).to_numpy(dtype=float)
         r = np.where(np.isfinite(r), r, 0.0)
         gross = float((w.values * r).sum())
+        if holdings is not None:
+            holdings.append(pd.DataFrame({"date": d, "code": w.index, "w": w.values, "r": r}))
         # 비용: 직전 보유(청산 시점 비중)와의 차이만 거래한다
         codes = w.index.union(prev.index)
         w_new, w_old = w.reindex(codes, fill_value=0.0), prev.reindex(codes, fill_value=0.0)
@@ -70,7 +78,7 @@ def long_only(pred: pd.DataFrame, *, h: int, top: float = 0.1, keep: float = Non
         exit_cost = float((sell * (scenario.commission + slip + tax)).sum())
         # 이번 보유의 청산은 다음 판단일에 계산한다: 끝까지 들고 가는 비중 = w × (1 + r)을 정규화하지 않고 그대로 둔다
         prev = pd.Series(w.values * (1 + r), index=w.index) / max(1.0 + gross, 1e-9)
-        bench_pool = g[~(g["entry_no_trade"].fillna(True).astype(bool) | g["entry_limit_up"].fillna(False).astype(bool))]
+        bench_pool = g[enterable(g)]
         bench = float(np.nanmean(np.where(np.isfinite(outcome_return(bench_pool)), outcome_return(bench_pool), np.nan)))
         net = gross - entry_cost - exit_cost
         rows.append({"date": d, "n": n, "filled": float(frac.mean()), "cash": float(1 - w.sum()), "gross": gross,
