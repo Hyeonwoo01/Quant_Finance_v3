@@ -170,7 +170,11 @@ def run(data_dir, public_dir, *, loader=load_price_panel, registered_first: date
     p, ic = score(dev, folds(dev, registered_first, vault_start, **old), new_folds, log)
     registry = ExperimentRegistry(data_dir)
     recorded = F.recorded_ic(registry.all())
-    same = {m: bool(("dev", m) in recorded and abs(ic[m] - recorded["dev", m]) <= F.REPRO_TOL) for m in (H1, H2)}
+
+    def compare(period, ic):
+        return {m: {"ic": ic[m], "recorded": recorded.get((period, m)),
+                    "same": bool((period, m) in recorded and abs(ic[m] - recorded[period, m]) <= F.REPRO_TOL)} for m in (H1, H2)}
+    replay = {"dev": compare("dev", ic)}
     result, single = measure(p, MODELS), parts(p)
     log(f"개발 구간 계산 끝 ({time.time() - t0:.0f}초)")
     later = {}
@@ -178,10 +182,16 @@ def run(data_dir, public_dir, *, loader=load_price_panel, registered_first: date
     def after(m):
         if not later:                                                           # 통과한 모델이 있을 때만 이 구간을 계산한다
             stop = (after_dates[-1] + pd.Timedelta(days=1)).date()
-            later["p"], _ = score(df, folds(df, vault_start, stop, **old), folds(df, vault_start, stop, **new), log)
+            later["p"], ic = score(df, folds(df, vault_start, stop, **old), folds(df, vault_start, stop, **new), log)
+            replay["after"] = compare("after", ic)
         t = F.neutral_ic(later["p"], [m], CONTROLS)
         return F._stat(t["neutral"])
-    verdict = judge(result, after) if all(same.values()) else None
+
+    def replayed():
+        return all(x["same"] for v in replay.values() for x in v.values())
+    verdict = judge(result, after) if replayed() else None                      # 앞 구간이 기록과 다르면 뒤 구간을 열지 않는다
+    if not replayed():
+        verdict = None
     out = {"kind": KIND, "target_definition_id": F.TARGET, "models": list(MODELS), "feature_schema_version": C.CHANGE_VERSION,
            "features": list(C.SIGNALS), "hyperparameters": {"chg_ridge": PARAMS["ridge"]}, "cost_model_version": COST_VERSION,
            "data_snapshot_id": data_snapshot_id(data_dir),
@@ -194,8 +204,7 @@ def run(data_dir, public_dir, *, loader=load_price_panel, registered_first: date
                          "results": {m: {sc: x["alone"] for sc, x in result[m]["portfolio"].items()} for m in MODELS}},
            "series": {m: result[m].pop("excess_base") for m in MODELS},
            "change_model": {"controls": list(CONTROLS), "dates": int(p["date"].nunique()), "first": str(p["date"].min().date()),
-                            "last": str(p["date"].max().date()), "h_ic": ic, "recorded_ic": {m: recorded.get(("dev", m)) for m in (H1, H2)},
-                            "reproduced": same, "dev": result, "parts": single, "verdict": verdict}}
+                            "last": str(p["date"].max().date()), "replay": replay, "dev": result, "parts": single, "verdict": verdict}}
     out["experiment_id"] = registry.record(out)["experiment_id"]
     out["prior_trials_same_target"] = registry.count_trials(F.TARGET)
     return out
@@ -207,8 +216,8 @@ def report(out: dict) -> str:
     def s(x):
         return f"{x['mean']:+.4f} (t {x['t_nw']:.2f})"
     lines = [f"새 모델 1단계 시험 {out['experiment_id']}: 판단일 {c['dates']}개 ({c['first']} ~ {c['last']}), 타깃 {out['target_definition_id']}",
-             "H1·H2 재현: " + ", ".join(f"{m} IC {c['h_ic'][m]:+.4f}, 기록 " + ("없음" if c["recorded_ic"][m] is None else f"{c['recorded_ic'][m]:+.4f}")
-                                      + (" (일치)" if ok else " (다름)") for m, ok in c["reproduced"].items())]
+             "H1·H2 재현: " + ", ".join(f"[{k}] {m} IC {x['ic']:+.4f}, 기록 " + ("없음" if x["recorded"] is None else f"{x['recorded']:+.4f}")
+                                      + (" (일치)" if x["same"] else " (다름)") for k, v in c["replay"].items() for m, x in v.items())]
     for m, v in c["dev"].items():
         lo, hi = v["neutral"]["ci95"]
         lines += [f"[{m}]", f"  원래 IC {s(v['ic'])} | 규모·변동성을 뺀 IC {s(v['style_neutral'])} | H1·H2까지 뺀 IC {s(v['neutral'])}, 95% [{lo:+.4f}, {hi:+.4f}]",

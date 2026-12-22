@@ -115,7 +115,11 @@ def go(tmp_path, monkeypatch, effect):
     return M.run(tmp_path, tmp_path, **kw), kw, seen
 
 
-def remember(tmp_path, ic):
+def remember(tmp_path, out, after=None):
+    """재현과 대조할 기록. after = 마지막 구간의 기록 (사전 등록 평가)."""
+    ic = {m: x["ic"] for m, x in out["change_model"]["replay"]["dev"].items()}
+    if after:
+        ExperimentRegistry(tmp_path).record({"kind": M.V.KIND, "vault": {"results": {m: {"model": m, "metrics": {"ic_mean": v}} for m, v in after.items()}}})
     ExperimentRegistry(tmp_path).record({"target_definition_id": "RET_21D", "feature_schema_version": "price_v1", "metrics": {m: {"ic_mean": v} for m, v in ic.items()},
                                          "universe": {"liquidity_pct": 0.2, "min_history": 252, "every_sessions": 21}, "fold_definition": {"first_test": "2016-01-01"}})
 
@@ -127,17 +131,21 @@ def test_planted_earnings_effect_is_found_and_the_last_period_is_opened_once(lig
     c = out["change_model"]
     assert c["verdict"] is None and "결론을 내지 않는다" in M.report(out)        # 기록과 대조할 수 없으면 판정하지 않는다
     assert all(d < pd.Timestamp("2019-12-02") for _, d in used)                  # 그때는 마지막 구간도 보지 않는다
+    assert c["last"] == "2019-10-02"                                             # 11-04 판단은 12-03에 청산하므로 개발 구간에서 뺀다
     assert c["dev"]["chg_avg"]["neutral"]["mean"] > 0.05 and c["parts"]["s_oi_change"]["neutral"]["t_nw"] > 2
     assert abs(c["parts"]["s_share_growth"]["neutral"]["mean"]) < 0.02 or np.isnan(c["parts"]["s_share_growth"]["neutral"]["mean"])
 
-    remember(tmp_path, c["h_ic"])
+    remember(tmp_path, out)
+    c = M.run(tmp_path, tmp_path, **kw)["change_model"]
+    assert c["verdict"] is None and not any(x["same"] for x in c["replay"]["after"].values())     # 마지막 구간의 재현도 대조한다
+    remember(tmp_path, out, after={m: x["ic"] for m, x in c["replay"]["after"].items()})
     n = len(used)
     out = M.run(tmp_path, tmp_path, **kw)
     v = out["change_model"]["verdict"]
     assert v["chosen"] in M.MODELS and v["models"][v["chosen"]]["after_stat"]["mean"] > 0.05
     late = [d for _, d in used[n:] if d >= pd.Timestamp("2019-12-02")]
     assert len(late) == 3                                                       # 두 모델이 통과해도 한 번만 예측한다 (모델 3개 × 폴드 1개)
-    assert out["series"].keys() == set(M.MODELS) and out["prior_trials_same_target"] == 4        # 실행마다 시행 2개
+    assert out["series"].keys() == set(M.MODELS) and out["prior_trials_same_target"] == 6        # 실행마다 시행 2개
     assert {t["model"] for t in trials(ExperimentRegistry(tmp_path).all())} == set(M.MODELS)     # 후보 선택 집계에도 들어간다
     text = M.report(out)
     assert "합격" in text and "전자공시시스템" in text and "000001" not in text
@@ -147,7 +155,7 @@ def test_planted_earnings_effect_is_found_and_the_last_period_is_opened_once(lig
 @pytest.mark.filterwarnings("ignore:invalid value encountered")
 def test_without_an_effect_the_last_period_stays_closed(light, monkeypatch):
     tmp_path, used = light
-    remember(tmp_path, go(tmp_path, monkeypatch, effect=0.0)[0]["change_model"]["h_ic"])
+    remember(tmp_path, go(tmp_path, monkeypatch, effect=0.0)[0])
     used.clear()
     out, _, _ = go(tmp_path, monkeypatch, effect=0.0)
     v = out["change_model"]["verdict"]
