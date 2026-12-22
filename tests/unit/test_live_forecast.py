@@ -118,16 +118,25 @@ def test_live_results_separate_style_from_stock_selection(tmp_path):
     (tmp_path / PRIVATE_MARKER).write_text("private\n")
     entry, prev2 = pd.Timestamp("2020-11-02"), pd.Timestamp("2020-10-29")
     p, scores = style_panel(entry)
-    halted, delisted, no_entry = "000000", "000001", "000002"
-    p = p[~((p["code"] == delisted) & (p["date"] >= "2020-11-16"))].copy()
+    halted, delisted, no_entry, gone, hole = "000000", "000001", "000002", "000003", "000004"
+    p = p[~(((p["code"] == delisted) & (p["date"] >= "2020-11-16")) | ((p["code"] == gone) & (p["date"] >= entry))
+            | ((p["code"] == hole) & (p["date"] == entry)))].copy()
     p.loc[((p["code"] == halted) & (p["date"] >= "2020-11-16")) | ((p["code"] == no_entry) & (p["date"] == entry)), ["open", "volume"]] = 0
     cut, ledger = kr_decision_cutoff(entry).to_pydatetime(), ForecastLedger(tmp_path)
     ledger.record_many([ForecastRecord(
         forecast_id=f"{entry.date()}:{m}:{c}", created_at_utc=cut - timedelta(hours=9), decision_time_utc=cut,
         data_cutoff_utc=cut - timedelta(hours=9), ticker=c, model_id=m, target_definition_id="RET_21D", holding_period_sessions=lf.H,
         score=float(v), rank_pct=float(r)) for m in ("style", "alpha") for c, v, r in zip(scores["code"], scores[m], scores[m].rank(pct=True))])
+    for d in ("2020-12-04", "2020-12-07"):                           # 아직 정산할 때가 아닌 판단: 시세의 마지막 날, 시세가 없는 다음 날
+        nxt = kr_decision_cutoff(pd.Timestamp(d)).to_pydatetime()
+        ledger.record_many([ForecastRecord(
+            forecast_id=f"{d}:style:000005", created_at_utc=nxt - timedelta(hours=9), decision_time_utc=nxt,
+            data_cutoff_utc=nxt - timedelta(hours=9), ticker="000005", model_id="style", target_definition_id="RET_21D",
+            holding_period_sessions=lf.H, score=1.0, rank_pct=1.0)])
     lines = []
     assert lf.settle(tmp_path, datetime(2020, 12, 5, tzinfo=UTC), loader=lambda d, s, e: p, log=lines.append)["settled_dates"] == 1
+    # 남은 6건: 전날까지만 거래된 종목 2 + 판단일 시세만 빠진 종목 2(자료를 확인할 일) + 아직 정산할 때가 아닌 판단 2
+    assert lines[0].endswith("남은 예측 6건 (판단일 전에 시세가 끝나 살 수 없던 종목 2건 포함)")
     s = lf.summary(ledger).set_index("model")
     assert s.loc["style", "top_minus_all"] > 0.15 and abs(s.loc["style", "top_minus_peer"]) < 0.03
     assert s.loc["alpha", "top_minus_peer"] > 0.1 and abs(s.loc["alpha", "top_minus_all"] - s.loc["alpha", "top_minus_peer"]) < 0.03
@@ -172,10 +181,12 @@ def test_stale_data_or_not_due_records_nothing(tmp_path):
 def test_dry_run_computes_without_recording(tmp_path):
     (tmp_path / PRIVATE_MARKER).write_text("private\n")
     lines = []
-    r = lf.dry_run(tmp_path, date(2020, 11, 2), loader=upto("2020-12-30"), log=lines.append)
+    gone = PANEL["code"].isin(sorted(PANEL["code"].unique())[:5]) & (PANEL["date"] >= "2020-11-02")       # 판단일에 상장폐지
+    r = lf.dry_run(tmp_path, date(2020, 11, 2), log=lines.append,
+                   loader=lambda d, s, e: PANEL[~gone & (PANEL["date"] <= "2020-12-30")])
     assert r["scores_ok"] and r["fresh"] == 1.0 and r["universe"] > 0
-    assert (r["settled"], r["unsettled"], r["no_peer"]) == (2 * r["universe"], 0, 0)               # 정산까지 해 본다
+    assert r["settled"] + r["gone"] == 2 * r["universe"] and r["unsettled"] == r["gone"] > 0 == r["no_peer"]   # 정산까지 해 본다
     assert len(lines) == 2 and not any(w in " ".join(lines) for w in ("Rank IC", "%/판단"))         # 성적은 출력하지 않는다
     assert not (tmp_path / "forecast_audit").exists()
     r = lf.dry_run(tmp_path, date(2020, 11, 2), loader=upto("2020-11-30"), log=lambda s: None)     # 아직 정답이 없는 판단일
-    assert (r["settled"], r["unsettled"]) == (0, 2 * r["universe"])
+    assert (r["settled"], r["unsettled"], r["gone"]) == (0, 2 * r["universe"], 0)

@@ -180,12 +180,13 @@ def dry_run(data_dir, d: date, *, loader=load_price_panel, log=print) -> dict:
         (Path(tmp) / PRIVATE_MARKER).touch()
         ledger = ForecastLedger(tmp)
         ledger.record_many(_records(d, te, cache, kr_decision_cutoff(pd.Timestamp(d)).to_pydatetime(), "dry_run"))
-        settle(tmp, loader=lambda _, start, end: loader(data_dir, start, end), log=lambda s: None)
+        r = settle(tmp, loader=lambda _, start, end: loader(data_dir, start, end), log=lambda s: None)
         ev = ledger.evaluations()
-        out.update(settled=len(ev), unsettled=len(ledger.pending()), marked=sum(e["marked_return"] is not None for e in ev),
-                   no_peer=sum(e["peer_return"] is None for e in ev))
-    log(f"정산 점검(기록 안 함) {d}: 정산 {out['settled']:,}건, 미정산 {out['unsettled']:,}건, 거래정지·상장폐지 평가 "
-        f"{out['marked']:,}건, 비슷한 종목 평균이 없는 기록 {out['no_peer']:,}건, {time.time() - t0:.0f}초 (성적은 출력하지 않음)")
+        out.update(settled=len(ev), unsettled=len(ledger.pending()), gone=r["gone"],
+                   marked=sum(e["marked_return"] is not None for e in ev), no_peer=sum(e["peer_return"] is None for e in ev))
+    log(f"정산 점검(기록 안 함) {d}: 정산 {out['settled']:,}건, 미정산 {out['unsettled']:,}건(판단일 전에 시세가 끝나 살 수 없던 "
+        f"종목 {out['gone']:,}건 포함), 거래정지·상장폐지 평가 {out['marked']:,}건, 비슷한 종목 평균이 없는 기록 "
+        f"{out['no_peer']:,}건, {time.time() - t0:.0f}초 (성적은 출력하지 않음)")
     return out
 
 
@@ -247,6 +248,7 @@ def settle(data_dir, now_utc: datetime = None, *, loader=load_price_panel, log=p
     now_utc = now_utc or datetime.now(timezone.utc)
     ledger = ForecastLedger(data_dir)
     days = {f.decision_day for f in ledger.pending()}
+    gone = 0
     if not days:
         log("정산할 예측 없음")
     else:
@@ -254,7 +256,10 @@ def settle(data_dir, now_utc: datetime = None, *, loader=load_price_panel, log=p
         targets = build_targets(panel, horizons=(H,))
         peers = peer_returns(panel, targets, [f for f in ledger.forecasts() if f.decision_day in days])
         done = ledger.settle(targets, now_utc, peers=peers)
-        log(f"정산 {len(done):,}건, 남은 예측 {len(ledger.pending()):,}건")
+        # 전날까지만 거래된 종목(상장폐지 등)은 판단일 시세가 없어 계속 남는다. 살 수 없었으므로 성적에도 들어가지 않는다
+        left, last = ledger.pending(), panel.groupby("code")["date"].max()
+        gone = sum(last.get(f.ticker, last.max()) < f.decision_day <= last.max() for f in left)
+        log(f"정산 {len(done):,}건, 남은 예측 {len(left):,}건 (판단일 전에 시세가 끝나 살 수 없던 종목 {gone:,}건 포함)")
     s = summary(ledger)
     for m, g in s.groupby("model"):
         every, peer = g["top_minus_all"].mean(), g["top_minus_peer"].mean()
@@ -262,7 +267,7 @@ def settle(data_dir, now_utc: datetime = None, *, loader=load_price_panel, log=p
             f"= 시가총액·변동성이 비슷한 종목 대비 {peer:+.2%} + 규모·변동성 쏠림 {every - peer:+.2%}, 종목 {g['n'].sum():,}건 "
             f"(거래정지·상장폐지 평가 {g['marked'].sum():,}건 포함), 진입 불가 {g['no_entry'].sum():,}건, "
             f"미정산 {g['unsettled'].sum():,}건")
-    return {"settled_dates": int(s["date"].nunique()) if len(s) else 0}
+    return {"settled_dates": int(s["date"].nunique()) if len(s) else 0, "gone": gone}
 
 
 def main(argv=None) -> int:
