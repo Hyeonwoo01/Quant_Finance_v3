@@ -240,7 +240,7 @@ FRED/ALFRED는 서면 허가 없이 저장·학습에 쓰지 않습니다 (가�
 | [`opendart-daily`](.github/workflows/opendart-daily.yml) | 매일 06:17 | 종목 식별자 매핑 → 최근 7일 공시 → 정기보고서 재무제표 → 사업부문 XBRL | 공개 `data` 브랜치 | `collect` · `check` · `probe-xbrl` |
 | [`macro-daily`](.github/workflows/macro-daily.yml) | 매일 07:47 | 관세청·ECOS·EIA 지표 | 공개 `data` 브랜치 | `collect` · `check` · `probe` |
 | [`krx-daily`](.github/workflows/krx-daily.yml) | 평일 14:23·16:53·20:23 (+ 저녁·이른 아침 공개 관측) | 한국 주식 일별 시세 (전 종목, 공급원: 금융위원회·KRX Open API) | **비공개 저장소** | `collect` · `backfill` · `redo` · `check` · `probe` · `compare` · `migrate` · `derive` · `pubcheck` · `rulecheck` (공급원 `all`·`fsc`·`krx`) |
-| [`research`](.github/workflows/research.yml) | 수동 | 기준선·Model A의 Purged Walk-forward 실험 (Vault 구간은 읽지 않음) | 비공개 저장소 `experiments/` | 타깃·판단 간격·검증 시작·Vault 시작·모델 |
+| [`research`](.github/workflows/research.yml) | 수동 | 기준선·Model A의 Purged Walk-forward 실험 (Vault 구간은 읽지 않음)과 고정된 모델의 진단·평가 | 비공개 저장소 `experiments/` | `experiment` · `coverage` · `select` · `vault` · `links` · `neutral` |
 | [`assistant-eval`](.github/workflows/assistant-eval.yml) | 수동 | AI 어시스턴트 평가 세트를 실제 모델로 실행 | 실행 요약·아티팩트 | — |
 | [`tests`](.github/workflows/tests.yml) | push·PR | `pytest` (Python 3.12·3.13) | — | — |
 
