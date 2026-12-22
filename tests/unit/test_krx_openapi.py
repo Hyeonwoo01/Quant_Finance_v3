@@ -201,3 +201,28 @@ def test_compare_matches_preferred_stock_by_short_code_not_isin(private_dir):
     assert res["pairs"] == 1 and res["match_rate"]["close"] == 1.0                    # 005935끼리만 짝지어짐
     assert res["no_code"] == 1 and res["only_fsc"] == 0 and res["only_krx"] == 2      # 코드 없는 행은 추측하지 않고 센다
     assert "단축코드가 없어 대조에서 뺌 1건" in compare_prices.summary(res)
+
+
+def test_compare_includes_base_price(private_dir):
+    """종가가 같아도 기준가(종가 − 전일대비)가 다르면 잡아낸다. 한쪽에만 있는 기준가와 기준가가 없는 날은 따로 센다."""
+    clock, days = Clock(NOW), [date(2026, 11, 6), date(2026, 11, 9)]
+    fsc = FakeFsc()
+    fsc.days["20261109"].append(fsc_row("KR7035420009", "035420", "NAVER", 200000))
+    KrxRun(fsc_source(fsc_client(fsc, clock)), private_dir, now=clock, version="t").run(days)
+    krx = FakeKrx()
+    krx.data[("stk_bydd_trd", "20261106")] = [krx_row("005930", "삼성전자", 70000, day="20261106")]
+    krx.data[("ksq_bydd_trd", "20261106")] = [krx_row("247540", "에코프로비엠", 150000, market="KOSDAQ", day="20261106")]
+    krx.data[("stk_bydd_trd", "20261109")] = [krx_row("005930", "삼성전자", 71000),
+                                              krx_row("000660", "SK하이닉스", 210000, CMPPREVDD_PRC="-500"),   # 기준가만 다름
+                                              krx_row("035420", "NAVER", 200000, CMPPREVDD_PRC="200000")]      # 기준가 0 → 저장 안 됨
+    KrxRun(krx_source(kclient(krx, clock)), private_dir, now=clock, version="t").run(days)
+    res = compare_prices.compare(private_dir, "fsc", "krx")
+    assert res["pairs"] == 4 and res["match_rate"]["close"] == 1.0
+    assert res["base_days"] == 2 and res["base_pairs"] == 3 and res["base_one_side"] == 1
+    assert res["mismatches"] == {"base": 1, "chg": 1} and res["match_rate"]["base"] == pytest.approx(2 / 3)
+    text = compare_prices.summary(res)
+    assert "기준가: 2일 3쌍, 한쪽에만 1" in text and "210500" not in text and "209900" not in text
+
+    (private_dir / "pit_versions" / "krx_openapi_base" / "2026-11-06.parquet").unlink()       # 한쪽 기준가 파일이 없는 날
+    res = compare_prices.compare(private_dir, "fsc", "krx")
+    assert res["days"] == 2 and res["base_days"] == 1 and res["base_pairs"] == 2 and res["pairs"] == 4
