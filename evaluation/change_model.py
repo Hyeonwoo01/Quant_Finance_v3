@@ -267,6 +267,7 @@ def run(data_dir, public_dir, stage: int, *, loader=load_price_panel, registered
         verdict = None
     elif stage == 2:
         verdict["chosen"] = final_choice(verdict["chosen"], gains["dev"])
+    excess = {m: result[m].pop("excess_base") for m in models}
     out = {"kind": f"change_model_stage{stage}", "target_definition_id": F.TARGET, "models": list(trial),
            "feature_schema_version": C.CHANGE_VERSION if stage == 1 else f"{C.CHANGE_VERSION}+{C.EVENT_VERSION}",
            "features": list(signals), "hyperparameters": {m: PARAMS["ridge"] for m in trial if m in RIDGES}, "cost_model_version": COST_VERSION,
@@ -278,10 +279,9 @@ def run(data_dir, public_dir, stage: int, *, loader=load_price_panel, registered
                                "folds": [[str(f.test_start.date()), str(f.test_end.date())] for f in new_folds]},
            "portfolio": {"type": "long_only_top", "version": portfolio_eval.VERSION, "top": V.TOP, "keep": V.KEEP, "notional_krw": V.NOTIONAL,
                          "results": {m: {sc: x["alone"] for sc, x in result[m]["portfolio"].items()} for m in trial}},
-           "series": {m: result[m].pop("excess_base") for m in models},
+           "series": {m: excess[m] for m in trial},
            "change_model": {"stage": stage, "controls": list(CONTROLS), "dates": int(p["date"].nunique()), "first": str(p["date"].min().date()),
                             "last": str(p["date"].max().date()), "replay": replay, "dev": result, "parts": single, "gain": gains, "verdict": verdict}}
-    out["series"] = {m: out["series"][m] for m in trial}
     out["experiment_id"] = registry.record(out)["experiment_id"]
     out["prior_trials_same_target"] = registry.count_trials(F.TARGET)
     return out
