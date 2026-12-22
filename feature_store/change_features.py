@@ -11,6 +11,7 @@
 재무 경과일과 결측 여부는 신호로 쓰지 않는다. 지금 받은 과거 재무는 나중에 정정된 보고서가 정정일에야 나타나서,
 두 가지에는 앞으로 정정될 회사라는 미래 정보가 섞인다. 결측은 중간 순위(0)가 된다.
 """
+from itertools import groupby
 from pathlib import Path
 
 import numpy as np
@@ -102,35 +103,47 @@ def share_changes(panel: pd.DataFrame, events: list = None) -> np.ndarray:
     """행마다 그날 주식 수의 로그 변화 가운데 분할·무상증자·주식배당이 아닌 몫 (패널은 종목·날짜 순).
 
     조정 계수(기준가 ÷ 전일 종가)는 권리락·배당락 날에 바뀌지만 새 주식은 몇 주에서 몇 달 뒤에 상장된다. 계수를 바로
-    더하면 그동안 주식 수가 줄어든 것처럼 보이므로, 그날 바뀐 주식 수로 설명되는 계수만 그날 붙인다.
-    events를 주면 (행 번호, 로그 크기, 무엇, 기다린 세션 수)를 더한다. 무엇 = same_day·later(계수가 붙은 때),
-    dropped(상장이 없어 버린 계수), split_off(소각으로 세지 않은 큰 감소)."""
-    code = panel["code"].to_numpy()
+    더하면 그동안 주식 수가 줄어든 것처럼 보이므로, 그날 바뀐 주식 수로 설명되는 계수만 그날 붙인다. 거래가 멈춘 동안의
+    변화와 계수는 거래가 다시 시작된 날에 함께 센다 (멈춘 동안 주식 수가 먼저 바뀌고 기준가는 재개일에 바뀌기도 한다).
+    events를 주면 (행 번호, 로그 크기, 무엇, 세션 수)를 더한다. 계수는 same_day·halted·later(같은 날, 멈춘 동안, 나중에 바뀐
+    주식 수에 붙음. 세션 수 = 주식 수가 바뀐 행 − 계수 행)와 dropped(짝이 없어 버림), 주식 수는 left(계수로 설명되지 않고
+    남은 변화)와 split_off(소각으로 세지 않은 큰 감소)다."""
+    code, n = panel["code"].to_numpy(), len(panel)
     first = np.r_[True, code[1:] != code[:-1]]
     shares = np.log(panel["shares"].where(panel["shares"] > 0).groupby(panel["code"]).ffill()).to_numpy()
     jump = np.nan_to_num(np.where(first, 0.0, np.r_[0.0, np.diff(shares)]))
     factor = np.nan_to_num(np.where(first, 0.0, np.log(panel["factor"].where(panel["factor"] > 0)).to_numpy()))
     factor[np.abs(factor) < 1e-9] = 0.0
-    out, waiting, log = jump.copy(), [], [] if events is None else events
-    for i in np.flatnonzero((jump != 0) | (factor != 0)):
-        expired = [(k, v) for k, v in waiting if code[k] != code[i] or i - k > LISTING_WAIT]
-        log += [(k, v, "dropped", i - k) for k, v in expired]
-        waiting = [w for w in waiting if w not in expired]
-        if factor[i]:
-            waiting.append((i, factor[i]))
-        left, still = jump[i], []
-        for k, v in waiting:
-            if v * left < 0 and abs(v) <= 1.25 * abs(left) + 0.005:        # 기준가의 호가 반올림만큼 여유를 둔다
-                left += v
-                out[i] += v
-                log.append((k, v, "same_day" if k == i else "later", i - k))
+    counted = np.minimum.accumulate(np.where(panel["volume"] > 0, np.arange(n), n)[::-1])[::-1]      # 이 행이나 그 뒤의 첫 거래 행
+    resumes = code[np.minimum(counted, n - 1)] == code
+    out, waiting, log = np.zeros(n), [], [] if events is None else events
+
+    def explains(v, change):                                               # 기준가의 호가 반올림만큼 여유를 둔다
+        return v * change < 0 and abs(v) <= 1.25 * abs(change) + 0.005
+    for i, rows in groupby(np.flatnonzero(((jump != 0) | (factor != 0)) & (counted < n) & resumes), key=counted.__getitem__):
+        rows = list(rows)
+        changes = [[k, jump[k]] for k in rows if jump[k]]
+        waiting += [(k, i, factor[k]) for k in rows if factor[k]]
+        still = []
+        for k, since, v in waiting:
+            if code[k] != code[i] or i - since > LISTING_WAIT:
+                log.append((k, v, "dropped", 0))
+                continue
+            fits = [c for c in changes if explains(v, c[1])]
+            if fits:
+                c = min(fits, key=lambda c: abs(v + c[1]))
+                c[1] += v
+                log.append((k, v, "later" if since < i else "same_day" if c[0] == k else "halted", c[0] - k))
             else:
-                still.append((k, v))
+                still.append((k, since, v))
         waiting = still
-        if out[i] < SPLIT_OFF:
-            log.append((i, out[i], "split_off", 0))
-            out[i] = 0.0
-    log += [(k, v, "dropped", len(out) - k) for k, v in waiting]
+        for k, left in changes:
+            if left < SPLIT_OFF:
+                log.append((k, left, "split_off", 0))
+            elif abs(left) > 1e-9:
+                log.append((k, left, "left", 0))
+                out[i] += left
+    log += [(k, v, "dropped", 0) for k, _, v in waiting]
     return out
 
 

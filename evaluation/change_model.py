@@ -55,8 +55,11 @@ def load(data_dir, public_dir, *, loader, vault_start: date, last_decision: date
     dev_dates, after_dates = V.decision_dates(panel, vault_start)
     df = V.build(panel, dev_dates.append(after_dates))
     links = load_links(data_dir)
-    recent = df[df["date"] >= pd.Timestamp(TRAIN_FROM)]
-    df = df.join(C.signals_at(recent, panel, load_fin_hist(public_dir, links), C.load_first_filings(public_dir, links), events))
+    recent, log = df[df["date"] >= pd.Timestamp(TRAIN_FROM)], []
+    df = df.join(C.signals_at(recent, panel, load_fin_hist(public_dir, links), C.load_first_filings(public_dir, links), log))
+    if events is not None:
+        codes = np.sort(panel["code"].to_numpy())                               # 신호 계산이 쓰는 종목·날짜 순서의 행 번호 → 종목
+        events += [(codes[row], row, size, what, wait) for row, size, what, wait in log]
     last_seen = panel.groupby("code")["date"].max()
     df["delisted"] = df["code"].map(last_seen < panel["date"].max() - pd.Timedelta(days=DELIST_GAP_DAYS))
     return df, after_dates
@@ -73,14 +76,26 @@ def check(df: pd.DataFrame, events: list) -> str:
     lines = [f"신호 점검: 판단일 {d['date'].nunique()}개, {len(d):,}행 (수익률은 쓰지 않음)", "[달마다 신호가 있는 비율]", share(d["date"].dt.month),
              "[연도마다]", share(d["date"].dt.year), "[나중에 상장폐지된 종목(True)과 생존 종목]", share(d["delisted"])]
     g = d["share_growth"].dropna()
-    lines.append(f"주식 수 변화: 1% 넘게 늘어남 {np.mean(g > 0.01):.1%}, 줄어듦 {np.mean(g < -0.01):.1%}, 그 사이 {np.mean(g.abs() <= 0.01):.1%}")
-    ev = pd.DataFrame(events, columns=["row", "size", "what", "wait"])
+    lines.append(f"주식 수 변화: 1% 넘게 늘어남 {np.mean(g > 0.01):.1%}, 줄어듦 {np.mean(g < -0.01):.1%}, 그 사이 {np.mean(g.abs() <= 0.01):.1%} | "
+                 "로그 변화의 분위 " + ", ".join(f"{q:.1%} {v:+.2f}" for q, v in g.quantile([0.001, 0.01, 0.05, 0.5, 0.95, 0.99, 0.999]).items()))
+    ev = pd.DataFrame(events, columns=["code", "row", "size", "what", "wait"])
     size = pd.cut(ev["size"].abs(), [0, 0.01, 0.05, 0.2, np.inf], labels=["1% 이하", "~5%", "~20%", "20% 초과"])
-    lines += ["[조정 계수와 주식 수가 맞물린 건수 (계수 −: 분할·권리락, +: 병합)]",
+    lines += ["[조정 계수와 주식 수가 맞물린 건수 (계수 −: 분할·권리락, +: 병합. left·split_off는 주식 수 변화)]",
               ev.groupby([ev["what"], np.where(ev["size"] < 0, "−", "+"), size], observed=False).size().unstack().to_string()]
-    later = ev.loc[ev["what"] == "later", "wait"]
-    if len(later):
-        lines.append(f"나중에 붙은 계수가 기다린 세션 수: 중앙값 {later.median():.0f}, 90% {later.quantile(0.9):.0f}, 최대 {later.max()}")
+    for what in ("later", "halted"):
+        wait = ev.loc[ev["what"] == what, "wait"]
+        if len(wait):
+            lines.append(f"{what}: 계수에서 주식 수 변화까지 세션 수 중앙값 {wait.median():.0f}, 10~90% {wait.quantile(0.1):.0f}~{wait.quantile(0.9):.0f}, "
+                         f"최소 {wait.min()}, 최대 {wait.max()}")
+    # 짝이 없어 버린 5% 넘는 계수 가운데, 크기가 맞는 주식 수 변화가 가까이 남아 있는 것 (규칙이 놓친 짝)
+    lone, moved = ev[(ev["what"] == "dropped") & (ev["size"].abs() > 0.05)], ev[ev["what"].isin(["left", "split_off"])]
+    near = lone.merge(moved, on="code", suffixes=("", "_moved"))
+    near["gap"] = near["row"] - near["row_moved"]
+    near = near[(near["size"] * near["size_moved"] < 0) & (near["gap"].abs() <= C.LISTING_WAIT)
+                & ((near["size"] + near["size_moved"]).abs() <= 0.1 * near["size_moved"].abs() + 0.005)]
+    lines += [f"버린 5% 초과 계수 {len(lone)}건 중 앞뒤 {C.LISTING_WAIT}세션 안에 크기가 맞는 주식 수 변화가 남은 것 {near['row'].nunique()}건 (gap = 계수 − 변화, 세션)",
+              near.groupby(["what_moved", np.where(near["size"] < 0, "−", "+")])["gap"].describe()[["count", "min", "25%", "50%", "75%", "max"]].to_string()
+              if len(near) else ""]
     lines += ["[신호끼리의 순위 상관]", C.signed_ranks(d).corr().round(2).to_string(), ATTRIBUTION]
     return "\n".join(lines)
 

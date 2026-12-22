@@ -95,17 +95,18 @@ def test_first_filing_is_the_earliest_receipt(tmp_path):
 def stock(shares, factors, code="000001"):
     n = len(shares)
     days = pd.DatetimeIndex([T(d) for d in sessions_between(date(2018, 1, 2), date(2021, 12, 30))][:n])
-    return pd.DataFrame({"code": code, "date": days, "shares": np.asarray(shares, dtype=float), "factor": factors})
+    return pd.DataFrame({"code": code, "date": days, "shares": np.asarray(shares, dtype=float), "factor": factors, "volume": 1.0})
 
 
-def growth(events, n=600):
-    """events: {세션: (주식 수 배율, 조정 계수)} → 세션별 1년 주식 수 변화와 건수."""
+def growth(events, n=600, halt=()):
+    """events: {세션: (주식 수 배율, 조정 계수)}, halt: 거래가 멈춘 세션 → 세션별 1년 주식 수 변화와 건수."""
     shares, factor = np.full(n, 1e6), np.ones(n)
     for i, (k, f) in events.items():
         shares[i:] *= k
         factor[i] = f
-    log = []
-    return C.share_growth(stock(shares, factor), log)["share_growth"].to_numpy(), log
+    p, log = stock(shares, factor), []
+    p.loc[list(halt), "volume"] = 0.0
+    return C.share_growth(p, log)["share_growth"].to_numpy(), log
 
 
 @pytest.mark.parametrize("name, events, expected", [
@@ -133,11 +134,29 @@ def test_share_growth_counts_only_real_issuance(name, events, expected):
 def test_share_growth_logs_events_and_separates_stocks():
     _, log = growth({300: (1, 0.5), 315: (2, 1), 400: (3, 1 / 3), 450: (1, 0.9), 500: (0.7, 1)})
     assert [(row, what, wait) for row, _, what, wait in log] == [
-        (300, "later", 15), (400, "same_day", 0), (500, "split_off", 0), (450, "dropped", 150)]
+        (300, "later", 15), (400, "same_day", 0), (500, "split_off", 0), (450, "dropped", 0)]
+    assert [(row, what) for row, _, what, _ in growth({300: (1.2, 1)})[1]] == [(300, "left")]
     a, b = stock([1e6] * 300, np.ones(300)), stock([5e6] * 300, np.ones(300), code="000002")
     assert (C.share_changes(pd.concat([a, b], ignore_index=True)) == 0).all()      # 종목이 바뀌는 곳은 증자가 아니다
     gap = stock([1e6, np.nan, 2e6, 2e6], np.ones(4))
     assert C.share_changes(gap) == pytest.approx([0, 0, np.log(2), 0])             # 주식 수가 빈 날을 건너 잇는다
+
+
+def test_changes_made_while_trading_is_halted_are_counted_on_the_day_it_resumes():
+    halt = range(298, 304)
+    g, log = growth({300: (5, 1), 304: (1, 1 / 5)}, halt=halt)                       # 분할: 멈춘 동안 주식 수가 먼저 바뀜
+    assert np.allclose(g[252:], 0) and [x[2:] for x in log] == [("halted", -4)]       # 1년 뒤 기준점이 그 기간에 걸려도 0
+    g, _ = growth({300: (0.9, 1), 304: (1, 1 / 0.9)}, halt=halt)                     # 작은 무상감자는 소각이 아니다
+    assert np.allclose(g[252:], 0)
+    g, _ = growth({300: (1 / 10, 1), 302: (2, 1), 304: (1, 10)}, halt=halt)          # 감자 뒤 출자전환: 감자만 빠진다
+    assert np.allclose(g[252:304], 0) and np.allclose(g[304:556], np.log(2)) and np.allclose(g[556:], 0)
+    g, log = growth({300: (1.2, 1), 304: (5, 1 / 5)}, halt=halt)                     # 전환과 분할이 함께면 크기가 맞는 쪽에 붙인다
+    assert np.allclose(g[304:556], np.log(1.2)) and [x[2] for x in log] == ["same_day", "left"]
+    g, _ = growth({300: (5, 1)}, halt=range(300, 600))                               # 다시 거래되지 않으면 세지 않는다
+    assert np.allclose(g[252:], 0)
+    # 거래 중에 전환된 주식은 나중의 권리락으로 지우지 않는다. 권리락은 자기 상장(340)을 기다린다
+    g, _ = growth({300: (1.2, 1), 310: (1, 1 / 1.18), 340: (1.18, 1)}, halt=range(305, 308))
+    assert np.allclose(g[300:552], np.log(1.2)) and np.allclose(g[552:], 0)
 
 
 def price_panel(r, market, start=date(2020, 1, 2)):
