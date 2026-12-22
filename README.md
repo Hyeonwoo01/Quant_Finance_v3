@@ -5,9 +5,8 @@
 [![macro-daily](https://github.com/Hyeonwoo01/Quant_Finance_v3/actions/workflows/macro-daily.yml/badge.svg?branch=main)](https://github.com/Hyeonwoo01/Quant_Finance_v3/actions/workflows/macro-daily.yml)
 [![krx-daily](https://github.com/Hyeonwoo01/Quant_Finance_v3/actions/workflows/krx-daily.yml/badge.svg?branch=main)](https://github.com/Hyeonwoo01/Quant_Finance_v3/actions/workflows/krx-daily.yml)
 
-**Global Quant & AI Investment Intelligence Platform** — 한국 주식 분석에 미국·글로벌 산업·거시 데이터를 더하고,
-그 정보가 실제로 예측·위험·기업가치 판단을 개선하는지 **Point-in-Time(PIT)** 으로 검증하는 연구 플랫폼입니다.
-지금은 Sprint 1(데이터 기초)을 구현하고 있습니다.
+시세와 공시로 한국 주식을 분석하고 예측하는 개인 프로젝트입니다. 미래 정보가 조금만 섞여도 예측이 잘 맞는 것처럼 보이기 때문에,
+모든 데이터를 그때 실제로 알 수 있었던 값으로만 저장하고 검증합니다. 모아 둔 공시에서 답을 찾고 숫자가 맞는지 확인하는 AI Agent도 들어 있습니다.
 
 > **English summary.** A research platform that adds US/global industry and macro data to Korean equity analysis and
 > tests, strictly point-in-time, whether that information actually improves forecasts, risk and valuation.
