@@ -67,6 +67,10 @@ def test_load_fin_hist_from_history_store(tmp_path):
     f = load_fin_hist(tmp_path)
     assert len(f) == 1 and f.loc[0, "stock_code"] == "000001" and f.loc[0, "revenue_amt"] == 500
     assert f.loc[0, "bt_available_at"].year == 2017                                   # 백테스트는 공급자 시각(정정일 기준)
+    # 보고서 종류가 종목코드로 덮이면 사업보고서를 못 알아봐 TTM이 모두 빈다 (2026-11-25에 생겼던 버그)
+    assert f.loc[0, "reprt_code"] == "11011"
+    r = report_table(f)
+    assert r.loc[0, "revenue_ttm"] == 500 and r.loc[0, "net_income_ttm"] == 50
 
 
 def test_experiment_runs_with_fundamentals(tmp_path, monkeypatch):

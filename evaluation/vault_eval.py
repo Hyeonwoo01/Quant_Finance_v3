@@ -44,7 +44,7 @@ H = 21                      # RET_21D, 판단 간격 21세션
 LIQUIDITY_PCT = 0.2
 MIN_HISTORY = 252
 TOP, KEEP, NOTIONAL = 0.1, 0.2, 1e8
-EMBARGO = 5
+EMBARGO = 5                 # 판단일 수 (사전 등록 문서에는 5세션으로 적혔지만 실제 평가는 판단일 5개였다, 가이드 7-5)
 TEST_MONTHS = 12            # Vault 안에서 12개월마다 다시 학습
 CANDIDATES = (("H1", "ens", ("ridge", "gbm")), ("H2", "mlp", ("mlp",)))
 ALPHA = 0.05                # 순차 검정: H1 → (통과 시) H2, 각각 단측 0.05
@@ -131,7 +131,7 @@ def run(data_dir, *, loader=load_price_panel, vault_start: date = VAULT_START, p
         raise ValueError("정답이 있는 Vault 판단일이 없다")
     df = build(panel, dev.append(vdates))
     folds = make_folds(df["date"], first_test=vault_start, vault_start=(vdates[-1] + pd.Timedelta(days=1)).date(),
-                       test_months=TEST_MONTHS, embargo_sessions=EMBARGO)
+                       test_months=TEST_MONTHS, embargo_sessions=0, embargo_decisions=EMBARGO)
     log(f"Vault 판단일 {df.loc[df['date'] >= pd.Timestamp(vault_start), 'date'].nunique()}개 "
         f"({vdates[0].date()} ~ {vdates[-1].date()}), 폴드 {len(folds)}개, 표본 {len(df):,}행")
     needed = sorted({m for _, _, parts in CANDIDATES for m in parts})
@@ -143,7 +143,7 @@ def run(data_dir, *, loader=load_price_panel, vault_start: date = VAULT_START, p
             p = combine([cache[m] for m in parts]) if len(parts) > 1 else cache[parts[0]]
             preds[name].append(p)
         log(f"  폴드 {f.fold_id}: 검증 {f.test_start.date()}~{f.test_end.date()}, 학습 {len(tr):,}행, 검증 {len(te):,}행")
-    cols = ["date", "code", "ret", "tradable", "ret_delist", "entry_open", "entry_no_trade", "entry_limit_up",
+    cols = ["date", "code", "ret", "tradable", "ret_mark", "ret_delist", "entry_open", "entry_no_trade", "entry_limit_up",
             "exit_no_trade", "exit_limit_down", "no_exit_row", "market", "log_adv_21", "liq_q", "trend", "vol_regime"]
     results, sequential_ok = {}, True
     for label, name, _ in CANDIDATES:

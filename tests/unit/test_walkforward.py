@@ -68,6 +68,27 @@ def test_folds_purge_embargo_and_vault():
         assert_no_vault(df, date(2020, 7, 1))
 
 
+@pytest.mark.parametrize("every", [1, 21])
+def test_embargo_counts_sessions_not_decision_dates(every):
+    """embargo는 판단 간격과 상관없이 거래 세션 수다. 21세션마다 판단해도 5세션만 더 띄운다."""
+    days = [pd.Timestamp(d) for d in sessions_between(date(2017, 1, 2), date(2020, 12, 30))]
+    pos = {d: i for i, d in enumerate(days)}
+    grid = days[:-30:every]
+    h, lag = 21, 2                                                             # 21세션 보유, 정답은 청산 2세션 뒤 08:30
+    df = pd.DataFrame({"date": grid, "decision_time_utc": [kr_decision_cutoff(d) for d in grid],
+                       "label_available_at": [kr_decision_cutoff(days[pos[d] + h + lag]) for d in grid]})
+    f = make_folds(grid, first_test=date(2019, 1, 1), vault_start=date(2020, 7, 1))[0]
+    tr, _ = split(df, f)
+    want = [d for d in grid if pos[d] + h + lag < pos[f.test_start] - 5]
+    assert list(tr["date"]) == want and pos[f.test_start] - pos[want[-1]] < h + lag + 5 + every + 1
+    # Vault 평가(2026-11-24)와 실전 H1·H2의 규칙: 세션이 아니라 판단일 5개
+    g = make_folds(grid, first_test=date(2019, 1, 1), vault_start=date(2020, 7, 1), embargo_sessions=0, embargo_decisions=5)[0]
+    old, _ = split(df, g)
+    first_i = grid.index(g.test_start)
+    assert g.test_start == f.test_start
+    assert list(old["date"]) == [d for d in grid[:first_i - 5] if pos[d] + h + lag < pos[g.test_start]]
+
+
 def test_metrics_rank_ic_and_spread():
     rng = np.random.default_rng(1)
     rows = []

@@ -4,7 +4,8 @@
 - 진입일 거래가 없거나 시가가 상한가인 종목은 체결되지 않은 것으로 보고 그 비중은 현금 (수익 0).
 - 용량: 종목당 주문 금액(notional / 종목 수)이 21세션 평균 거래대금 × max_participation을 넘으면 넘는 만큼 현금.
 - 청산일 행이 없으면(상장폐지 등) 그 전 마지막 종가로 계산한 수익률을 쓰고, 그것도 없으면 −100%로 본다.
-- 청산일에 거래가 없거나 하한가여도 그 시가 수익률을 쓴다 (실제로는 더 늦게 팔았을 수 있다 — 건수를 함께 보고).
+- 청산일이 하한가여도 그 시가 수익률을 쓴다. 거래정지로 시가가 없으면 마지막 거래 가격으로 평가한다(ret_mark). 다음
+  판단일에 그 값으로 판 것으로 보므로, 재개 뒤 더 떨어지는 손실은 빠진다 (건수를 exit_issue로 함께 보고).
 - 비용: 직전 보유와 겹치는 종목은 비중 차이만큼만 사고판다. 매수: 수수료+슬리피지, 매도: 수수료+슬리피지+세금.
 - 기준(벤치마크): 같은 유니버스에서 진입 가능한 종목 전체의 같은 비중 평균 (비용 없음).
 공매도는 쓰지 않는다 (한국 개인 공매도 제약). 결과는 SIMULATED 체결 가정이다.
@@ -17,8 +18,12 @@ import pandas as pd
 from evaluation.costs import SCENARIOS, CostScenario, sell_tax, slippage
 
 
+# v2 (2026-12-22): 청산일 거래정지 종목을 마지막 거래 가격으로 평가. v1은 0%로 두어 정지 전 손익이 빠졌다
+VERSION = "long_only_v2"
+
+
 def _realized(df: pd.DataFrame) -> pd.Series:
-    r = df["ret"].copy()
+    r = df["ret"].fillna(df["ret_mark"])
     nx = df["no_exit_row"].fillna(False).astype(bool)
     r[nx] = df.loc[nx, "ret_delist"].fillna(-1.0)
     return r

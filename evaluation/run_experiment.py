@@ -118,7 +118,7 @@ def run(data_dir, target_id: str = "RET_5D", *, start: date = date(2010, 1, 1), 
             p = combine([cache[c] for c in ENSEMBLES[m]]) if m in ENSEMBLES else cache[m]
             preds[m].append(p.assign(fold=f.fold_id))
         log(f"  폴드 {f.fold_id}: 검증 {f.test_start.date()}~{f.test_end.date()}, 학습 {len(tr):,}행, 검증 {len(te):,}행")
-    cols = ["date", "code", "ret", "tradable", "ret_delist", "entry_open", "entry_no_trade", "entry_limit_up",
+    cols = ["date", "code", "ret", "tradable", "ret_mark", "ret_delist", "entry_open", "entry_no_trade", "entry_limit_up",
             "exit_no_trade", "exit_limit_down", "no_exit_row", "market", "log_adv_21", "liq_q", "trend", "vol_regime"]
     results, by_year, by_bucket, portfolios, series, ic_series = {}, {}, {}, {}, {}, {}
     for m in models:
@@ -149,11 +149,12 @@ def run(data_dir, target_id: str = "RET_5D", *, start: date = date(2010, 1, 1), 
            "universe": {"liquidity_pct": liquidity_pct, "min_history": min_history, "every_sessions": every},
            "fold_definition": {"type": "expanding", "test_months": 12, "first_test": str(first_test),
                                "vault_start": str(vault_start), "embargo_sessions": embargo_sessions,
-                               "purge": "label_available_at < first test decision time",
+                               "embargo_unit": "krx_sessions",      # 이 항목이 없는 옛 기록은 세션이 아니라 판단일 수였다
+                               "purge": "label_available_at < decision time of (first test session - embargo_sessions)",
                                "folds": [[str(f.test_start.date()), str(f.test_end.date())] for f in folds]},
            "sample": {"rows": len(df), "dates": int(df["date"].nunique()), "codes": int(df["code"].nunique())},
            "metrics": results, "ic_by_year": by_year, "ic_by_bucket": by_bucket,
-           "portfolio": {"type": "long_only_top", "top": top, "keep": keep, "notional_krw": notional, "results": portfolios},
+           "portfolio": {"type": "long_only_top", "version": portfolio_eval.VERSION, "top": top, "keep": keep, "notional_krw": notional, "results": portfolios},
            "cost_model_version": COST_VERSION, "tests": tests, "series": series,
            "seconds": round(time.time() - t0)}
     if record:
