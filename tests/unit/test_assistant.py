@@ -359,94 +359,104 @@ def test_golden_set_is_well_formed_and_scoring_works(data_dir):
 
 # ---------- OpenAI (GPT) 공급자 ----------
 
+from openai.types.responses import Response  # noqa: E402
+
 from assistant.llm_backends import OpenAIBackend, make_backend  # noqa: E402
+
+THOUGHT = {"type": "reasoning", "id": "rs_1", "summary": [], "encrypted_content": "암호화된-추론"}
 
 
 def fn_call(id_, name, args):
     raw = args if isinstance(args, str) else json.dumps(args, ensure_ascii=False)
-    return NS(id=id_, type="function", function=NS(name=name, arguments=raw))
+    return {"type": "function_call", "id": f"fc_{id_}", "call_id": id_, "name": name, "arguments": raw, "status": "completed"}
+
+
+def gpt_says(part_type, **part):
+    return {"type": "message", "id": "msg_1", "role": "assistant", "status": "completed", "content": [{"type": part_type, **part}]}
 
 
 class ScriptedOpenAI:
-    """대본대로 답하는 가짜 OpenAI 클라이언트 (chat.completions.create). 각 차례는 (message, finish_reason)을 돌려준다."""
+    """대본대로 답하는 가짜 OpenAI 클라이언트 (responses.create). 각 차례는 출력 항목들을 돌려주고, 답은 SDK의 응답 형식으로 만든다."""
 
-    def __init__(self, turns):
-        self.turns, self.calls = list(turns), []
-        self.chat = NS(completions=NS(create=self._create))
+    def __init__(self, turns, **response):
+        self.turns, self.calls, self.response = list(turns), [], response
+        self.responses = NS(create=self._create)
 
     async def _create(self, **kw):
-        self.calls.append(json.loads(json.dumps(kw, default=lambda o: o.__dict__)))
-        msg, finish = self.turns.pop(0)(kw["messages"])
-        return NS(model=kw["model"], choices=[NS(message=msg, finish_reason=finish)],
-                  usage=NS(prompt_tokens=120, completion_tokens=30))
+        self.calls.append(json.loads(json.dumps(kw)))
+        return Response.model_validate({
+            "id": "resp_1", "object": "response", "created_at": 0, "status": "completed", "model": kw["model"],
+            "output": self.turns.pop(0)(kw["input"]), "parallel_tool_calls": True, "tool_choice": "auto", "tools": [],
+            "usage": {"input_tokens": 120, "output_tokens": 30, "total_tokens": 150, "output_tokens_details": {"reasoning_tokens": 10},
+                      "input_tokens_details": {"cached_tokens": 100, "cache_write_tokens": 0}}, **self.response})
 
 
-def gpt_msg(content=None, calls=None, refusal=None):
-    return NS(content=content, tool_calls=calls, refusal=refusal, role="assistant")
+def tool_outputs(items):
+    return {m["call_id"]: m["output"] for m in items if m.get("type") == "function_call_output"}
 
 
-def tool_msgs(messages):
-    return {m["tool_call_id"]: m for m in messages if m["role"] == "tool"}
-
-
-def gpt_run(data_dir, turns, as_of=AS_OF, **kw):
+def gpt_run(data_dir, turns, as_of=AS_OF, **response):
     async def go():
         async with Client(build_server(str(data_dir))) as c:
-            client = ScriptedOpenAI(turns)
+            client = ScriptedOpenAI(turns, **response)
             backend = make_backend("openai", model="gpt-test", system=SYSTEM_PROMPT, client=client)
-            return await Agent(backend, c, as_of_utc=parse_as_of(as_of), **kw).ask("질문"), client
+            return await Agent(backend, c, as_of_utc=parse_as_of(as_of)).ask("질문"), client
     return run(go())
 
 
 def test_openai_backend_same_tools_and_verification(data_dir):
     def submit(m):
-        rows = json.loads(tool_msgs(m)["c2"]["content"])["rows"]
+        rows = json.loads(tool_outputs(m)["c2"])["rows"]
         op = next(r for r in rows if r["basis"] == "당기누적")
-        args = {"status": "ANSWERED", "answer": "에스엘의 3분기 누적 연결 영업이익은 538억 원입니다.", "abstain_reason": None,
-                "counter_evidence": None,
-                "claims": [claim("누적 영업이익 538억 원", op["evidence_id"], 538, "억원", basis="당기누적",
-                                 consolidation="CFS", metric="영업이익", period_end="2026-09-30")]}
-        return gpt_msg(calls=[fn_call("c3", "submit_answer", args)]), "tool_calls"
-    turns = [lambda m: (gpt_msg(calls=[fn_call("c1", "find_company", {"query": "에스엘", "as_of": "2099-01-01T00:00:00Z"})]), "tool_calls"),
-             lambda m: (gpt_msg(calls=[fn_call("c2", "get_financials", {"corp_code": SL, "account_query": "영업이익"})]), "tool_calls"),
+        return [fn_call("c3", "submit_answer", {
+            "status": "ANSWERED", "answer": "에스엘의 3분기 누적 연결 영업이익은 538억 원입니다.", "abstain_reason": None,
+            "counter_evidence": None,
+            "claims": [claim("누적 영업이익 538억 원", op["evidence_id"], 538, "억원", basis="당기누적",
+                             consolidation="CFS", metric="영업이익", period_end="2026-09-30")]})]
+    turns = [lambda m: [THOUGHT, fn_call("c1", "find_company", {"query": "에스엘", "as_of": "2099-01-01T00:00:00Z"})],
+             lambda m: [fn_call("c2", "get_financials", {"corp_code": SL, "account_query": "영업이익"})],
              submit]
     res, client = gpt_run(data_dir, turns)
     assert res.status == VERIFIED and res.provider == "openai"
+    assert res.steps[0]["usage"] == {"input_tokens": 120, "output_tokens": 30}
     assert res.steps[0]["tool_calls"][0]["overrides"]["as_of"]["model"] == "2099-01-01T00:00:00Z"   # 공급자와 무관하게 강제
     first = client.calls[0]
-    assert first["model"] == "gpt-test" and first["reasoning_effort"] == "medium" and first["parallel_tool_calls"]
-    assert first["messages"][0] == {"role": "system", "content": SYSTEM_PROMPT} and AS_OF in first["messages"][1]["content"]
-    fns = {t["function"]["name"]: t["function"] for t in first["tools"]}
+    assert first["model"] == "gpt-test" and first["reasoning"] == {"effort": "medium"} and first["parallel_tool_calls"]
+    assert first["instructions"] == SYSTEM_PROMPT and [m["role"] for m in first["input"]] == ["user"] and AS_OF in first["input"][0]["content"]
+    assert first["store"] is False and first["include"] == ["reasoning.encrypted_content"]          # 대화를 OpenAI에 남기지 않는다
+    fns = {t["name"]: t for t in first["tools"]}
     assert all(t["type"] == "function" for t in first["tools"])
     assert fns["submit_answer"]["strict"] is True and fns["submit_answer"]["parameters"] == SUBMIT_TOOL["parameters"]
     assert fns["get_financials"]["strict"] is False and "corp_code" in fns["get_financials"]["parameters"]["properties"]
-    # 대화 기록: assistant의 tool_calls 뒤에 호출마다 role=tool 메시지
-    second = client.calls[1]["messages"]
-    assert second[2]["role"] == "assistant" and second[2]["tool_calls"][0]["id"] == "c1"
-    assert second[3]["role"] == "tool" and second[3]["tool_call_id"] == "c1"
-    assert json.loads(second[3]["content"])["matches"][0]["corp_code"] == SL
+    # 대화 기록: 받은 항목(추론, 도구 호출)을 그대로 돌려주고 호출마다 결과 항목 하나
+    _, thought, call, output = client.calls[1]["input"]
+    assert thought == THOUGHT and call == turns[0](None)[1]
+    assert output["type"] == "function_call_output" and output["call_id"] == "c1"
+    assert json.loads(output["output"])["matches"][0]["corp_code"] == SL
 
 
-def test_openai_parallel_calls_bad_json_and_refusal(data_dir):
+def test_openai_parallel_calls_and_bad_json(data_dir):
     def turn2(m):
-        t = tool_msgs(m)
+        t = tool_outputs(m)
         assert set(t) == {"a", "b", "bad"}                                     # 호출마다 결과 하나씩
-        assert t["bad"]["content"].startswith("[오류] 인자 JSON")
-        return gpt_msg(calls=[fn_call("s", "submit_answer", {"status": "ABSTAINED", "answer": "보류", "abstain_reason": "x",
-                                                            "counter_evidence": None, "claims": []})]), "tool_calls"
-    turns = [lambda m: (gpt_msg(calls=[fn_call("a", "list_macro_series", {}),
-                                       fn_call("b", "data_permissions", {}),
-                                       fn_call("bad", "find_company", "{not json")]), "tool_calls"),
-             turn2]
+        assert t["bad"].startswith("[오류] 인자 JSON")
+        return [fn_call("s", "submit_answer", {"status": "ABSTAINED", "answer": "보류", "abstain_reason": "x",
+                                               "counter_evidence": None, "claims": []})]
+    turns = [lambda m: [fn_call("a", "list_macro_series", {}), fn_call("b", "data_permissions", {}),
+                        fn_call("bad", "find_company", "{not json")], turn2]
     res, _ = gpt_run(data_dir, turns)
     assert res.status == ABSTAINED and res.steps[0]["tool_calls"][2]["is_error"]
-    res, _ = gpt_run(data_dir, [lambda m: (gpt_msg(refusal="도울 수 없습니다"), "stop")])
+
+
+def test_openai_refusal_cut_off_and_plain_text(data_dir):
+    say = lambda m: [gpt_says("output_text", text="답은 3%입니다.", annotations=[])]
+    res, _ = gpt_run(data_dir, [lambda m: [gpt_says("refusal", refusal="도울 수 없습니다")]])
     assert res.status == "FAILED" and "refusal" in res.error
-    res, _ = gpt_run(data_dir, [lambda m: (gpt_msg(content="..."), "length")])
-    assert res.status == "FAILED" and "잘림" in res.error
-    text = lambda m: (gpt_msg(content="답은 3%입니다."), "stop")
-    res, client = gpt_run(data_dir, [text, text])
-    assert res.status == "FAILED" and client.calls[1]["messages"][-1]["role"] == "user"
+    for reason, words in (("max_output_tokens", "잘림"), ("content_filter", "refusal")):
+        res, _ = gpt_run(data_dir, [say], status="incomplete", incomplete_details={"reason": reason})
+        assert res.status == "FAILED" and words in res.error and res.steps[0]["stop_reason"] == reason
+    res, client = gpt_run(data_dir, [say, say])                                # 도구로 내지 않으면 한 번 더 부탁한다
+    assert res.status == "FAILED" and [m["role"] for m in client.calls[1]["input"]] == ["user", "assistant", "user"]
 
 
 def test_make_backend_rejects_unknown_provider():
