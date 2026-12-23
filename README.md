@@ -8,21 +8,31 @@
 시세와 공시로 한국 주식을 분석하고 예측하는 개인 프로젝트입니다. 미래 정보가 조금만 섞여도 예측이 잘 맞는 것처럼 보이기 때문에,
 모든 데이터를 그때 실제로 알 수 있었던 값으로만 저장하고 검증합니다. 모아 둔 공시에서 답을 찾고 숫자가 맞는지 확인하는 AI Agent도 들어 있습니다.
 
+**사이트: [quantfinance-hyeonwooan.streamlit.app](https://quantfinance-hyeonwooan.streamlit.app)**
+
+모델 성적과 회사별 실적은 바로 볼 수 있고, 이번 달 예측과 AI에게 묻기는 비밀번호로 엽니다. 한동안 방문이 없으면 앱이 잠드는데, 화면의 버튼을 누르면
+다시 열립니다.
+
 <p>
   <img src="docs/images/results.png" width="49%" alt="모델 성적 화면. 순위를 맞히는 힘은 확인, 오를지 내릴지 맞히는 것은 아님, 비용을 뺀 수익은 미확인, 재무와 공시를 더한 모델은 합격">
-  <img src="docs/images/yearly.png" width="49%" alt="모델 성적 화면의 연도별 순위 상관 막대그래프. 2016년부터 2026년 9월까지 모든 막대가 0보다 큼">
+  <img src="docs/images/forecast.png" width="49%" alt="이번 달 예측 화면의 예시. 꾸민 회사 이름마다 두 모델이 매긴 순위가 적힌 표와 종목 찾기 칸">
   <img src="docs/images/company.png" width="49%" alt="회사별 실적과 공시 화면. 삼성전자의 분기별 매출과 영업이익 막대그래프">
   <img src="docs/images/chat.png" width="49%" alt="AI에게 묻기 화면. 질문 예시 세 개와 질문을 적는 칸">
 </p>
 
-위 두 장은 모델 성적, 아래는 회사별 실적과 공시, AI에게 묻기 화면입니다 (2026-12-23). 실행하는 방법은 [화면](#화면)에 있습니다.
+왼쪽 위부터 모델 성적, 이번 달 예측, 회사별 실적과 공시, AI에게 묻기 화면입니다 (2026-12-23). 이번 달 예측 사진은 회사 이름과 순위를 꾸민
+예시입니다. 직접 실행하는 방법은 [화면](#화면)에 있습니다.
+
+**이번 달 예측**은 매달 첫 거래일 장이 열리기 전에 두 모델이 종목마다 매긴 순위입니다. 한 달 뒤 주가가 얼마일지가 아니라, 다른 종목보다 더 오를 것으로
+본 순서입니다. 2026년 12월 1일 첫 예측에서 2,038개 종목을 기록했습니다. 장이 열린 뒤에는 기록을 고칠 수 없고, 21거래일이 지나면 실제 순위와 맞춰
+채점합니다. 종목별 순위는 한국거래소 시세로 계산한 결과이고 비용을 뺀 수익도 아직 확인되지 않아 비밀번호로만 열리게 했습니다.
 
 **AI에게 묻기**는 모아 둔 공시와 재무제표, 산업·거시 지표에서 답을 찾는 챗봇입니다. "삼성전자의 최근 분기 영업이익은?"처럼 물으면
 AI(Claude 또는 GPT)가 필요한 자료를 골라 읽고 답합니다. 답에 쓴 숫자는 프로그램이 원래 자료와 다시 맞춰 본 뒤 확인, 주의, 보류 가운데
 하나로 표시합니다. 자료로 답할 수 없는 질문은 보류하게 했고, 주가는 이용 조건 때문에 AI에 넣지 않습니다. 구조는
 [8절](#8-ai-어시스턴트-dart--mcp--agent)에 있습니다.
 
-> **English summary.** A research platform that adds US/global industry and macro data to Korean equity analysis and
+> **English summary.** Live app (in Korean): <https://quantfinance-hyeonwooan.streamlit.app>. A research platform that adds US/global industry and macro data to Korean equity analysis and
 > tests, strictly point-in-time, whether that information actually improves forecasts, risk and valuation.
 > The current code covers the data foundation and return prediction models. The data foundation includes
 > purpose-based data licensing gates, an append-only point-in-time store
@@ -490,9 +500,13 @@ streamlit run app/streamlit_app.py
 | 이번 달 예측 | H1·H2가 매긴 종목 순위 | 비밀번호 |
 | AI에게 묻기 | 공시·재무·산업·거시 지표에 대한 답과 근거 (8절) | 비밀번호 |
 
+<img src="docs/images/yearly.png" width="60%" alt="모델 성적 화면의 연도별 순위 상관 막대그래프. 2016년부터 2026년 9월까지 모든 막대가 0보다 큼">
+
+모델 성적 화면의 연도별 예측력입니다. 0이면 제비뽑기와 같고, 클수록 순위를 잘 맞힌 것입니다.
+
 공시와 재무는 `data` 브랜치에서 바로 내려받으므로 서버나 데이터베이스가 따로 필요 없습니다. 종목별 순위는 한국거래소 시세로 계산한 결과라 공개하지 않습니다.
 
-[Streamlit Community Cloud](https://share.streamlit.io)에 올릴 때는 저장소 `Hyeonwoo01/Quant_Finance_v3`, 브랜치 `main`, 파일 `app/streamlit_app.py`, Python 3.13을 고릅니다.
+사이트는 [Streamlit Community Cloud](https://share.streamlit.io)에 올렸고, `main`이 바뀌면 따라 바뀝니다. 새로 올릴 때는 저장소 `Hyeonwoo01/Quant_Finance_v3`, 브랜치 `main`, 파일 `app/streamlit_app.py`, Python 3.13을 고릅니다.
 비밀번호로 여는 화면은 앱 설정의 Secrets에 아래 값을 넣어야 열립니다. 쓰지 않을 화면의 값은 빼도 됩니다. 로컬에서는 `.streamlit/secrets.toml`에 적습니다(커밋되지 않음).
 
 | 이름 | 값 |
