@@ -63,11 +63,16 @@ def reports(corp: str):
 # ---------- 비밀번호로 여는 화면 ----------
 
 def secret(name: str):
-    """Streamlit Secrets에 넣은 값. 없으면 None."""
+    """Streamlit Secrets에 넣은 값. 없으면 None. 토큰과 API 키에 한글이 섞여 있으면 안내문의 예시 글자를 그대로 둔 것이다.
+    그런 값은 요청에 실을 수 없으므로 넣지 않은 것으로 본다."""
     try:
-        return st.secrets.get(name)
+        value = st.secrets.get(name)
     except FileNotFoundError:                  # secrets.toml 없이 띄운 화면
         return None
+    if value is None or name == "APP_PASSWORD":
+        return None if value is None else str(value)         # 따옴표 없이 적은 숫자 비밀번호도 받는다
+    value = str(value).strip()
+    return value if value.isascii() and value.isprintable() else None
 
 
 def unlocked() -> bool:
@@ -92,10 +97,10 @@ def require_password(reason: str) -> None:
 
 def connected(*names: str) -> bool:
     """이 화면에 필요한 값이 Secrets에 모두 있는가. 없으면 무엇을 넣어야 하는지 알려 준다."""
-    if all(secret(n) for n in ("APP_PASSWORD", *names)):
-        return True
-    st.info(f"아직 연결하지 않은 화면입니다. Streamlit 설정의 Secrets에 {', '.join(('APP_PASSWORD', *names))}를 넣으면 열립니다.")
-    return False
+    missing = [n for n in ("APP_PASSWORD", *names) if not secret(n)]
+    if missing:
+        st.info(f"아직 연결하지 않은 화면입니다. 앱 설정의 Secrets에 실제 값을 넣으면 열립니다: {', '.join(missing)}")
+    return not missing
 
 
 def forecast():

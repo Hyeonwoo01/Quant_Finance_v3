@@ -135,6 +135,9 @@ def show() -> None:
                                   columns=["모델", "2018년~2024년 9월", "2024년 11월~2026년 9월", "판정", "골랐나"]),
                      hide_index=True, column_config={c: st.column_config.NumberColumn(format="%+.4f") for c in
                                                      ("2018년~2024년 9월", "2024년 11월~2026년 9월")})
+        added = new["trials"]["chg_ridge_ev"]
+        st.write(f"증자·사채·자사주 공시를 더한 모델도 합격했습니다. 하지만 더하기 전보다 나아진 정도가 {added['gain']:+.4f}(t {added['gain_t']:.2f})로 "
+                 f"미리 정한 기준(t {new['needed_gain_t']})에 못 미쳐, 더 단순한 모델을 골랐습니다.")
 
     st.header("수익은 어디서 왔나")
     st.write("2016~2024년의 초과수익은 작은 회사와 덜 출렁이는 주식이 많이 오른 덕이었고, 종목을 잘 골라 번 돈은 거래 비용보다 적었습니다. "

@@ -59,7 +59,7 @@ def unlock(at: AppTest, password: str) -> AppTest:
 def test_results_page_shows_verdicts_trials_and_that_profit_is_simulated():
     at = open_page("results").run()
     text = words(at)
-    for must in ("두 종목 가운데 더 오를 쪽을 고르면 100번에 53번꼴", "샀다고 치고 계산하면", "16%라", "모델 36개를 시험", "모의 결과"):
+    for must in ("두 종목 가운데 더 오를 쪽을 고르면 100번에 53번꼴", "샀다고 치고 계산하면", "16%라", "모델 37개를 시험", "미리 정한 기준(t 1.65)에 못 미쳐", "모의 결과"):
         assert must in text, must
     for model, period in (("H2", "2016년"), ("new", "2018년")):
         at = at.segmented_control[0].set_value(model).run()
@@ -144,6 +144,27 @@ def test_forecast_page_opens_as_soon_as_the_token_is_fixed(monkeypatch):
     assert "2026년 12월 1일 판단" in words(at.run())
 
 
+def test_placeholder_text_left_in_secrets_counts_as_missing(monkeypatch):
+    """안내문의 예시 글자를 그대로 둔 토큰과 키는 한글이라 요청에 실을 수 없다. 오류 화면 대신 무엇을 넣어야 하는지 알려 준다."""
+    asked = []
+    monkeypatch.setattr(live_forecasts, "load", asked.append)
+    for page, name, value in (("forecast", "FORECAST_TOKEN", "GitHub 토큰"), ("chat", "ANTHROPIC_API_KEY", "키")):
+        at = open_page(page, APP_PASSWORD=PASSWORD, **{name: value}).run()
+        assert f"실제 값을 넣으면 열립니다: {name}" in words(at) and not at.text_input
+    at = open_page("company", APP_PASSWORD=PASSWORD, FORECAST_TOKEN="GitHub 토큰")
+    at.query_params["code"], at.session_state["unlocked"] = "000010", True
+    assert "12월 예측" not in words(at.run()) and asked == []
+
+
+def test_password_and_token_survive_small_typing_slips(monkeypatch):
+    """따옴표 없이 적은 숫자 비밀번호와, 붙여 넣다가 앞뒤에 빈칸이 들어간 토큰."""
+    forecast(monkeypatch)
+    recorded, asked = live_forecasts.load, []
+    monkeypatch.setattr(live_forecasts, "load", lambda token: asked.append(token) or recorded(token))
+    at = unlock(open_page("forecast", APP_PASSWORD=20261223, FORECAST_TOKEN=" t\n").run(), "20261223")
+    assert not at.exception and len(at.dataframe) == 1 and asked == ["t"]
+
+
 def test_company_page_shows_the_rank_only_after_unlocking(monkeypatch):
     forecast(monkeypatch)
     for unlocked in (False, True):
@@ -187,7 +208,7 @@ def chat_page() -> AppTest:
 
 def test_chat_needs_a_key_and_the_password(model):
     at = open_page("chat", APP_PASSWORD=PASSWORD).run()
-    assert "APP_PASSWORD, ANTHROPIC_API_KEY" in words(at) and not at.chat_input and not at.text_input
+    assert "열립니다: ANTHROPIC_API_KEY" in words(at) and not at.chat_input and not at.text_input
     at = open_page("chat", ANTHROPIC_API_KEY="k").run()
     assert "APP_PASSWORD" in words(at) and not at.chat_input                        # 비밀번호를 정하지 않으면 열리지 않는다
     at = unlock(open_page("chat", APP_PASSWORD=PASSWORD, ANTHROPIC_API_KEY="k").run(), "틀림")

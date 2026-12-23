@@ -8,21 +8,31 @@
 시세와 공시로 한국 주식을 분석하고 예측하는 개인 프로젝트입니다. 미래 정보가 조금만 섞여도 예측이 잘 맞는 것처럼 보이기 때문에,
 모든 데이터를 그때 실제로 알 수 있었던 값으로만 저장하고 검증합니다. 모아 둔 공시에서 답을 찾고 숫자가 맞는지 확인하는 AI Agent도 들어 있습니다.
 
+**사이트: [quantfinance-hyeonwooan.streamlit.app](https://quantfinance-hyeonwooan.streamlit.app)**
+
+모델 성적과 회사별 실적은 바로 볼 수 있고, 이번 달 예측과 AI에게 묻기는 비밀번호로 엽니다. 한동안 방문이 없으면 앱이 잠드는데, 화면의 버튼을 누르면
+다시 열립니다.
+
 <p>
-  <img src="docs/images/results.png" width="49%" alt="모델 성적 화면. 순위를 맞히는 힘은 확인, 오를지 내릴지 맞히는 것은 아님, 비용을 뺀 수익은 미확인, 재무와 공시를 더한 모델은 합격">
-  <img src="docs/images/yearly.png" width="49%" alt="모델 성적 화면의 연도별 순위 상관 막대그래프. 2016년부터 2026년 9월까지 모든 막대가 0보다 큼">
+  <img src="docs/images/results.png" width="49%" alt="모델 성적 화면. 순위를 맞히는 힘은 확인, 오를지 내릴지 맞히는 것은 아님, 비용을 뺀 수익은 미확인">
+  <img src="docs/images/forecast.png" width="49%" alt="이번 달 예측 화면. 종목마다 두 모델이 매긴 순위가 적힌 표와 종목 찾기 칸. 종목 이름과 코드는 가림">
   <img src="docs/images/company.png" width="49%" alt="회사별 실적과 공시 화면. 삼성전자의 분기별 매출과 영업이익 막대그래프">
   <img src="docs/images/chat.png" width="49%" alt="AI에게 묻기 화면. 질문 예시 세 개와 질문을 적는 칸">
 </p>
 
-위 두 장은 모델 성적, 아래는 회사별 실적과 공시, AI에게 묻기 화면입니다 (2026-12-23). 실행하는 방법은 [화면](#화면)에 있습니다.
+왼쪽 위부터 모델 성적, 이번 달 예측, 회사별 실적과 공시, AI에게 묻기 화면입니다 (2026-12-23). 이번 달 예측은 사이트의 실제 화면이고
+종목 이름과 코드만 가렸습니다. 직접 실행하는 방법은 [화면](#화면)에 있습니다.
+
+**이번 달 예측**은 매달 첫 거래일 장이 열리기 전에 두 모델이 종목마다 매긴 순위입니다. 한 달 뒤 주가가 얼마일지가 아니라, 다른 종목보다 더 오를 것으로
+본 순서입니다. 2026년 12월 1일 첫 예측에서 2,038개 종목을 기록했습니다. 장이 열린 뒤에는 기록을 고칠 수 없고, 21거래일이 지나면 실제 순위와 맞춰
+채점합니다. 종목별 순위는 한국거래소 시세로 계산한 결과이고 비용을 뺀 수익도 아직 확인되지 않아 비밀번호로만 열리게 했습니다.
 
 **AI에게 묻기**는 모아 둔 공시와 재무제표, 산업·거시 지표에서 답을 찾는 챗봇입니다. "삼성전자의 최근 분기 영업이익은?"처럼 물으면
 AI(Claude 또는 GPT)가 필요한 자료를 골라 읽고 답합니다. 답에 쓴 숫자는 프로그램이 원래 자료와 다시 맞춰 본 뒤 확인, 주의, 보류 가운데
 하나로 표시합니다. 자료로 답할 수 없는 질문은 보류하게 했고, 주가는 이용 조건 때문에 AI에 넣지 않습니다. 구조는
 [8절](#8-ai-어시스턴트-dart--mcp--agent)에 있습니다.
 
-> **English summary.** A research platform that adds US/global industry and macro data to Korean equity analysis and
+> **English summary.** Live app (in Korean): <https://quantfinance-hyeonwooan.streamlit.app>. A research platform that adds US/global industry and macro data to Korean equity analysis and
 > tests, strictly point-in-time, whether that information actually improves forecasts, risk and valuation.
 > The current code covers the data foundation and return prediction models. The data foundation includes
 > purpose-based data licensing gates, an append-only point-in-time store
@@ -48,6 +58,7 @@ AI(Claude 또는 GPT)가 필요한 자료를 골라 읽고 답합니다. 답에 
 5. [데이터 공급원과 권한](#5-데이터-공급원과-권한)
 6. [매일 자동 수집](#6-매일-자동-수집)
 7. [저장 구조](#7-저장-구조)
+   - [자료 관계도 (ERD)](#자료-관계도-erd)
 8. [AI 어시스턴트 (DART + MCP + Agent)](#8-ai-어시스턴트-dart--mcp--agent)
 9. [시작하기](#9-시작하기)
 10. [개발 규칙](#10-개발-규칙)
@@ -300,6 +311,117 @@ store = PITFileStore("data", default_registry()).load(["bok_ecos"])
 df = store.query_as_of(datetime(2026, 11, 12, tzinfo=timezone.utc), Purpose.ML_TRAINING)   # 그 시점에 알 수 있었던 값만
 ```
 
+### 자료 관계도 (ERD)
+
+데이터베이스 없이 파일로 저장하므로 외래 키를 강제하는 장치는 없습니다. 선은 코드가 자료를 이을 때 맞춰 보는 열쇠이고, 상자에는 주요 필드만 적었습니다. 공개 자료의 선은 저장된 레코드 전부(2026-12-23, 약 57만 6천 건)에서 열쇠가 이어지는지 세어 확인했습니다.
+
+**회사에서 예측까지**
+
+```mermaid
+erDiagram
+    COMPANY["회사"] {
+        string corp_code PK "DART 고유번호"
+        string stock_code UK "종목코드"
+        string corp_name "회사 이름"
+    }
+    FILING["공시"] {
+        string rcept_no PK "접수번호"
+        string corp_code FK
+        date rcept_dt "접수일"
+        string report_nm "보고서 이름"
+    }
+    REPORT_VALUE["재무제표, 사업부문 값"] {
+        string rcept_no PK, FK
+        string metric_id PK "계정이나 부문"
+        date period_end "기준일"
+        number value
+    }
+    PRICE["일별 시세"] {
+        string code PK, FK "종목코드"
+        date date PK "거래일"
+        number close "시가, 거래량 등도 있음"
+        number base "거래소 기준가"
+    }
+    FORECAST["예측"] {
+        string forecast_id PK
+        string ticker FK "종목코드"
+        datetime decision_time_utc FK "판단일 08:30"
+        string model_id "H1, H2"
+        number rank_pct "그날 순위 백분위"
+    }
+    EVALUATION["정산"] {
+        string forecast_id PK, FK
+        number realized_return "실제 수익률"
+        number peer_return "비슷한 종목 평균"
+    }
+    COMPANY |o--o{ FILING : "corp_code"
+    COMPANY |o--o{ PRICE : "종목코드"
+    FILING |o--o{ REPORT_VALUE : "rcept_no"
+    PRICE |o--o{ FORECAST : "종목코드, 날짜"
+    FORECAST ||--o| EVALUATION : "forecast_id"
+```
+
+| 상자 | 저장 위치 | 공개 |
+|---|---|---|
+| 회사 | `dart_corp_master` | 공개 |
+| 공시 | `dart_filings` (매일 들어오는 모든 공시) · `dart_periodic_index` (정기보고서) · `dart_events` (증자·자사주·잠정 실적) | 공개 |
+| 재무제표, 사업부문 값 | `dart_fs` · `dart_fin_hist` · `dart_segments` | 공개 |
+| 일별 시세 | `krx_openapi_daily` · `krx_daily_price`와 각각의 기준가 | 비공개 |
+| 예측, 정산 | `forecast_audit/forecasts` · `forecast_audit/evaluations` | 비공개 |
+
+- 회사 목록에는 종목코드가 있는 회사만 담습니다. 그래서 비상장사나 종목코드가 지워진 상장폐지 회사의 공시, 우선주의 시세는 이어지는 회사가 없을 수 있습니다.
+- 과거 재무제표 99,714건 가운데 27건은 접수번호가 공시 목록에 없습니다.
+- 예측은 고치지 않습니다. 21거래일 뒤 결과가 나오면 정산을 따로 하나 더합니다.
+- 실험 기록(`experiments/`)과 산업·거시 지표는 회사나 종목을 가리키는 열쇠가 없어 그림에서 뺐습니다.
+
+**값에서 원본과 이용 조건까지**
+
+공시, 재무, 시세, 산업·거시 지표는 모두 PIT 레코드라는 한 가지 틀로 저장하고 `series_id`로 구분합니다. 회사와 종목은 `entity_id`에, 접수번호는 시리즈에 따라 `source_document_id`, `metric_id`, `attributes` 가운데 하나에 들어 있습니다.
+
+```mermaid
+erDiagram
+    CONTRACT["데이터 계약"] {
+        string contract_id PK
+        enum approval_status "승인 상태"
+        bool permissions "용도별 권한 8가지"
+    }
+    RUN["수집 실행"] {
+        string source_id PK "공급원"
+        string run_id PK
+        string contract_id FK
+        string status "ok, partial, failed"
+    }
+    RECEIPT["수신 기록"] {
+        string sha256 FK
+        string request_id FK "run_id"
+        datetime received_at_utc "받은 시각"
+    }
+    RAW["원본 응답"] {
+        string source_id PK "공급원"
+        string sha256 PK "내용의 해시"
+    }
+    PIT["PIT 레코드"] {
+        string series_id PK "자료 종류"
+        string revision_id PK "값의 버전"
+        string entity_id "회사, 종목, 나라"
+        datetime available_at_utc "쓸 수 있는 시각"
+        string raw_payload_hash FK
+        string license_contract_id FK
+        string supersedes_revision_id FK "고친 앞 버전"
+    }
+    CONTRACT ||--o{ RUN : "contract_id"
+    CONTRACT ||--o{ PIT : "contract_id"
+    RUN |o--o{ RECEIPT : "run_id"
+    RECEIPT }|--|| RAW : "sha256"
+    PIT }o--o| RAW : "sha256"
+    PIT |o--o| PIT : "정정"
+```
+
+- 값이 정정되면 고치지 않고, 앞 버전을 가리키는 새 레코드를 더합니다.
+- XBRL과 회사 목록은 원본을 보관하지 않고 해시만 남깁니다. XBRL에는 회사의 저작물일 수 있는 주석이 있고, 회사 목록은 용량이 크기 때문입니다.
+- 산업·거시 지표의 수신 기록에는 `run_id`가 없습니다. 대신 수집 실행의 요청 목록(`requests`)에 원본 해시가 있습니다.
+- 데이터 계약은 `core/source_registry.py`에, 수집 실행은 `manifests/`에, 수신 기록과 원본 응답은 `raw/`에 있습니다.
+
 ## 8. AI 어시스턴트 (DART + MCP + Agent)
 
 수집한 PIT 데이터를 **MCP 서버**로 감싸고, 모델이 **Function Calling**으로 그 도구를 골라 부르는 작은 Agent입니다.
@@ -378,10 +500,14 @@ streamlit run app/streamlit_app.py
 | 이번 달 예측 | H1·H2가 매긴 종목 순위 | 비밀번호 |
 | AI에게 묻기 | 공시·재무·산업·거시 지표에 대한 답과 근거 (8절) | 비밀번호 |
 
+<img src="docs/images/yearly.png" width="60%" alt="모델 성적 화면의 연도별 순위 상관 막대그래프. 2016년부터 2026년 9월까지 모든 막대가 0보다 큼">
+
+모델 성적 화면의 연도별 예측력입니다. 0이면 제비뽑기와 같고, 클수록 순위를 잘 맞힌 것입니다.
+
 공시와 재무는 `data` 브랜치에서 바로 내려받으므로 서버나 데이터베이스가 따로 필요 없습니다. 종목별 순위는 한국거래소 시세로 계산한 결과라 공개하지 않습니다.
 
-[Streamlit Community Cloud](https://share.streamlit.io)에 올릴 때는 저장소 `Hyeonwoo01/Quant_Finance_v3`, 브랜치 `main`, 파일 `app/streamlit_app.py`, Python 3.13을 고릅니다.
-비밀번호로 여는 화면은 앱 설정의 Secrets에 아래 값을 넣어야 열립니다. 로컬에서는 `.streamlit/secrets.toml`에 적습니다(커밋되지 않음).
+사이트는 [Streamlit Community Cloud](https://share.streamlit.io)에 올렸고, `main`이 바뀌면 따라 바뀝니다. 새로 올릴 때는 저장소 `Hyeonwoo01/Quant_Finance_v3`, 브랜치 `main`, 파일 `app/streamlit_app.py`, Python 3.13을 고릅니다.
+비밀번호로 여는 화면은 앱 설정의 Secrets에 아래 값을 넣어야 열립니다. 쓰지 않을 화면의 값은 빼도 됩니다. 로컬에서는 `.streamlit/secrets.toml`에 적습니다(커밋되지 않음).
 
 | 이름 | 값 |
 |---|---|

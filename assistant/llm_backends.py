@@ -1,11 +1,13 @@
 """Agent가 쓰는 LLM 공급자 어댑터: Anthropic Claude와 OpenAI GPT.
 
 Agent 루프(assistant/agent.py)는 공급자를 모른다. 어댑터가 공급자별로 다른 부분만 맡는다.
-- 도구 정의 형식 (Claude: name/description/input_schema, OpenAI: type=function + function{name, parameters})
-- 요청 파라미터 (Claude: system·effort·거절 시 대체 모델, OpenAI: system 메시지·reasoning_effort)
+- 도구 정의 형식 (Claude: name/description/input_schema, OpenAI: type=function + name/description/parameters)
+- 요청 파라미터 (Claude: system·effort·거절 시 대체 모델, OpenAI: instructions·reasoning)
 - 응답 해석 (멈춘 이유, 도구 호출, 토큰)
-- 대화 기록에 붙이는 방식 (Claude: 받은 블록 그대로 + tool_result 블록 한 메시지, OpenAI: assistant 메시지의
-  tool_calls + 호출마다 role=tool 메시지)
+- 대화 기록에 붙이는 방식 (Claude: 받은 블록 그대로 + tool_result 블록 한 메시지, OpenAI: 받은 항목 그대로 +
+  호출마다 function_call_output 항목)
+
+OpenAI는 Responses API로 부른다. GPT-5.4부터 Chat Completions는 도구와 추론(reasoning_effort)을 함께 받지 않는다.
 
 멈춘 이유는 공통 값으로 바꾼다: tool_calls · end · refusal · truncated · pause.
 도구·근거 검증·기준 시각 강제는 공급자와 무관하게 같다.
@@ -95,53 +97,46 @@ class OpenAIBackend:
 
     def tool_defs(self, mcp_tools, submit: dict) -> list:
         # MCP 도구 스키마에는 선택 인자(기본값)가 있어 strict를 끈다. submit_answer는 엄격 스키마라 strict로 받는다
-        defs = [{"type": "function", "function": {"name": t.name, "description": t.description or "",
-                                                  "parameters": t.input_schema, "strict": False}} for t in mcp_tools]
-        return defs + [{"type": "function", "function": {"name": submit["name"], "description": submit["description"],
-                                                         "parameters": submit["parameters"], "strict": True}}]
+        defs = [{"type": "function", "name": t.name, "description": t.description or "", "parameters": t.input_schema,
+                 "strict": False} for t in mcp_tools]
+        return defs + [{"type": "function", "name": submit["name"], "description": submit["description"],
+                        "parameters": submit["parameters"], "strict": True}]
 
     def start(self, user_text: str) -> list:
-        return [{"role": "system", "content": self.system}, {"role": "user", "content": user_text}]
+        return [{"role": "user", "content": user_text}]
 
     async def next_turn(self, messages: list, tools: list) -> Turn:
-        resp = await self.client.chat.completions.create(
-            model=self.model, messages=messages, tools=tools, parallel_tool_calls=True,
-            reasoning_effort=self.effort, max_completion_tokens=MAX_OUTPUT_TOKENS)
-        choice = resp.choices[0]
-        msg, finish = choice.message, choice.finish_reason
-        if _attr(msg, "refusal"):
-            stop = "refusal"
-        else:
-            stop = {"tool_calls": "tool_calls", "stop": "end", "length": "truncated",
-                    "content_filter": "refusal", "function_call": "tool_calls"}.get(finish, "end")
-        raw_calls = [c for c in (_attr(msg, "tool_calls") or []) if _attr(c, "type", "function") == "function"]
+        # 대화를 OpenAI에 남기지 않는다(store=False). 그러면 앞선 추론을 서버가 기억하지 못하므로 암호화된 추론을 받아 다시 보낸다
+        resp = await self.client.responses.create(
+            model=self.model, instructions=self.system, input=messages, tools=tools, parallel_tool_calls=True,
+            reasoning={"effort": self.effort}, max_output_tokens=MAX_OUTPUT_TOKENS, store=False,
+            include=["reasoning.encrypted_content"])
+        cut = _attr(resp.incomplete_details, "reason")
+        parts = [p for item in resp.output if item.type == "message" for p in item.content]
         calls = []
-        for c in raw_calls:
+        for c in (item for item in resp.output if item.type == "function_call"):
             try:
-                args = json.loads(c.function.arguments or "{}")
+                args = json.loads(c.arguments or "{}")
                 if not isinstance(args, dict):
                     raise ValueError("객체가 아님")
-                calls.append(ToolCall(c.id, c.function.name, args))
+                calls.append(ToolCall(c.call_id, c.name, args))
             except ValueError as e:
-                calls.append(ToolCall(c.id, c.function.name, {}, f"인자 JSON을 읽을 수 없음: {e}"))
-        if stop not in ("refusal", "truncated"):
-            entry = {"role": "assistant", "content": _attr(msg, "content")}
-            if raw_calls:
-                entry["tool_calls"] = [{"id": c.id, "type": "function",
-                                        "function": {"name": c.function.name, "arguments": c.function.arguments}}
-                                       for c in raw_calls]
-            messages.append(entry)
-        if stop == "end" and calls:
-            stop = "tool_calls"
-        u = _attr(resp, "usage")
-        usage = {"input_tokens": _attr(u, "prompt_tokens"), "output_tokens": _attr(u, "completion_tokens")} if u else {}
-        return Turn(stop, finish or "", resp.model, calls, _attr(msg, "content") or "",
+                calls.append(ToolCall(c.call_id, c.name, {}, f"인자 JSON을 읽을 수 없음: {e}"))
+        if cut == "content_filter" or any(p.type == "refusal" for p in parts):
+            stop = "refusal"
+        elif resp.status == "incomplete":
+            stop = "truncated"
+        else:
+            stop = "tool_calls" if calls else "end"
+            messages.extend(item.to_dict(mode="json", exclude_none=True) for item in resp.output)   # 받은 항목을 그대로 다시 보낸다
+        usage = {k: _attr(resp.usage, k) for k in ("input_tokens", "output_tokens")}      # 입력에는 캐시에서 읽은 토큰도 들어 있다
+        return Turn(stop, cut or resp.status or "", resp.model, calls, resp.output_text,
                     {k: v for k, v in usage.items() if v is not None})
 
     def add_tool_results(self, messages: list, results: list) -> None:
-        """호출마다 role=tool 메시지 하나. OpenAI에는 오류 표시 칸이 없어 본문 앞에 붙인다."""
+        """호출마다 function_call_output 항목 하나. 오류 표시 칸이 없어 본문 앞에 붙인다."""
         for cid, text, err in results:
-            messages.append({"role": "tool", "tool_call_id": cid, "content": f"[오류] {text}" if err else text})
+            messages.append({"type": "function_call_output", "call_id": cid, "output": f"[오류] {text}" if err else text})
 
     def add_user_text(self, messages: list, text: str) -> None:
         messages.append({"role": "user", "content": text})
