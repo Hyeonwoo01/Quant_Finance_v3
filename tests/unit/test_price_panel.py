@@ -16,6 +16,7 @@ from orchestration.krx_daily import PUBLICATION_LOG, KrxRun, PriceSource, fsc_so
 from storage.pit_store import read_parquet
 from tests.unit.test_fsc_krx import Fake as FakeFsc
 from tests.unit.test_fsc_krx import client as fsc_client
+from tests.unit.test_fsc_krx import kosdaq_row as fsc_kosdaq_row
 from tests.unit.test_fsc_krx import row as fsc_row
 from tests.unit.test_krx_openapi import NOW, Clock, FakeKrx, kclient, krx_row, private_dir  # noqa: F401
 
@@ -57,12 +58,13 @@ def test_collect_also_stores_base_series(private_dir):
 
 
 def fsc_d2_fake():
-    """D2를 금융위 응답으로: split_fake의 D2와 같은 값 + 우선주(ISIN 가운데 자리 ≠ 단축코드) + 코넥스 종목."""
+    """D2를 금융위 응답으로: split_fake의 D2와 같은 값 + 우선주(ISIN 가운데 자리 ≠ 단축코드) + 코스닥·코넥스 종목."""
     f = FakeFsc()
     f.days = {"20261110": [
         fsc_row("KR7005930003", "005930", "삼성전자", 10500, day="20261110", vs="500", lstgStCnt="29598189610"),
         fsc_row("KR7000660001", "000660", "SK하이닉스", 202000, day="20261110", vs="2000"),
         fsc_row("KR7005931001", "005935", "삼성전자우", 9000, day="20261110", vs="-100"),
+        fsc_kosdaq_row("20261110"),
         fsc_row("KR7199999990", "199999", "코넥스종목", 3000, day="20261110", market="KONEX", vs="0")]}
     return f
 
@@ -73,11 +75,11 @@ def test_panel_uses_fsc_for_days_without_krx(private_dir):
     clock = Clock(datetime(2026, 11, 15, 9, 0, tzinfo=UTC))
     KrxRun(krx_source(kclient(split_fake(), clock, markets=KOSPI_ONLY)), private_dir, now=clock, version="t").run([D1])
     m = KrxRun(fsc_source(fsc_client(fsc_d2_fake(), clock)), private_dir, now=clock, version="t").run([D2])
-    assert m.status == "ok" and m.counts["fsc_krx_base_added"] == 4                     # 수집할 때 기준가도 함께
+    assert m.status == "ok" and m.counts["fsc_krx_base_added"] == 5                     # 수집할 때 기준가도 함께
     panel = load_price_panel(private_dir, D1, D2)
     d2 = panel[panel.date == pd.Timestamp(D2)].set_index("code")
-    assert sorted(d2.index) == ["000660", "005930", "005935"]                           # 코넥스 제외, 우선주 코드
-    assert set(d2["market"]) == {"KOSPI"}
+    assert sorted(d2.index) == ["000660", "005930", "005935", "086520"]                 # 코넥스 제외, 우선주 코드
+    assert set(d2["market"]) == {"KOSPI", "KOSDAQ"}
     assert d2.loc["005930", "factor"] == pytest.approx(0.2)                             # 10,000 / KRX D1 종가 50,000
     assert d2.loc["005930", "ret_cc"] == pytest.approx(0.05)
     assert d2.loc["000660", "factor"] == 1.0
@@ -96,7 +98,7 @@ def test_fsc_derive_from_raw_rebuilds_base_for_days_collected_before(private_dir
     assert not (private_dir / "pit_versions" / SERIES_FSC_BASE).exists()
     n = len(fake.calls)
     m = KrxRun(src, private_dir, now=Clock(NOW + timedelta(days=5)), version="t").derive_from_raw()
-    assert m.status == "ok" and m.counts["fsc_krx_base_added"] == 4 and len(fake.calls) == n
+    assert m.status == "ok" and m.counts["fsc_krx_base_added"] == 5 and len(fake.calls) == n
     recs = {r.entity_id: json.loads(r.value) for r in read_parquet(private_dir / "pit_versions" / SERIES_FSC_BASE / "2026-11-10.parquet")}
     assert recs["KR7005930003"] == {"base": 10000, "chg": 500} and recs["KR7005931001"]["base"] == 9100
     assert all(r.ingested_at_utc == NOW for r in read_parquet(private_dir / "pit_versions" / SERIES_FSC_BASE / "2026-11-10.parquet"))

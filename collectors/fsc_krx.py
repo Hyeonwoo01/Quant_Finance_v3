@@ -40,6 +40,7 @@ VALUE_FIELDS = {"mkp": "open", "hipr": "high", "lopr": "low", "clpr": "close", "
                 "lstgStCnt": "shares", "mrktTotAmt": "mktcap"}
 PRICE_REQUIRED = ("basDt", "srtnCd", "isinCd", "itmsNm", "mrktCtg", *VALUE_FIELDS)
 PRICE_KNOWN = ("vs", "fltRt")
+REQUIRED_MARKETS = ("KOSPI", "KOSDAQ")             # 하루치라면 꼭 있어야 하는 시장 구분(mrktCtg). KONEX는 분석에 쓰지 않아 뺀다
 
 
 class FscError(CollectorError):

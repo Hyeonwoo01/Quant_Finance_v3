@@ -17,6 +17,7 @@ from orchestration.krx_daily import KrxRun, fsc_source, krx_check, krx_probe, kr
 from storage.visibility import PRIVATE_MARKER
 from tests.unit.test_fsc_krx import Fake as FakeFsc
 from tests.unit.test_fsc_krx import client as fsc_client
+from tests.unit.test_fsc_krx import kosdaq_row as fsc_kosdaq_row
 from tests.unit.test_fsc_krx import row as fsc_row
 
 UTC = timezone.utc
@@ -178,7 +179,7 @@ def test_compare_sources_reports_rates_without_values(private_dir):
                                               krx_row("000660", "SK하이닉스", 210500)]             # 종가만 다름
     KrxRun(krx_source(kclient(krx, clock)), private_dir, now=clock, version="t").run([date(2026, 11, 9)])
     res = compare_prices.compare(private_dir, "fsc", "krx")
-    assert res["days"] == 1 and res["pairs"] == 2 and res["only_krx"] == 1                     # 코스닥 종목은 FSC 가짜에 없음
+    assert res["days"] == 1 and res["pairs"] == 2 and res["only_krx"] == 1                     # 두 가짜의 코스닥 종목이 서로 다름
     assert res["match_rate"]["close"] == 0.5 and res["match_rate"]["volume"] == 1.0
     text = compare_prices.summary(res)
     assert "close" in text and "50.0000%" in text and "71000" not in text and "210500" not in text
@@ -190,7 +191,8 @@ def test_compare_matches_preferred_stock_by_short_code_not_isin(private_dir):
     clock, day = Clock(NOW), date(2026, 11, 9)
     fsc = FakeFsc()
     fsc.days["20261109"] = [fsc_row("KR7005931001", "005935", "삼성전자우", 60000),
-                            fsc_row("KR7005381009", "", "현대차우", 150000)]            # 단축코드가 빈 행
+                            fsc_row("KR7005381009", "", "현대차우", 150000),            # 단축코드가 빈 행
+                            fsc_kosdaq_row()]                                           # 금융위에만 있는 종목
     KrxRun(fsc_source(fsc_client(fsc, clock)), private_dir, now=clock, version="t").run([day])
     krx = FakeKrx()
     krx.data[("stk_bydd_trd", "20261109")] = [krx_row("005935", "삼성전자우", 60000),
@@ -199,7 +201,7 @@ def test_compare_matches_preferred_stock_by_short_code_not_isin(private_dir):
     KrxRun(krx_source(kclient(krx, clock)), private_dir, now=clock, version="t").run([day])
     res = compare_prices.compare(private_dir, "fsc", "krx")
     assert res["pairs"] == 1 and res["match_rate"]["close"] == 1.0                    # 005935끼리만 짝지어짐
-    assert res["no_code"] == 1 and res["only_fsc"] == 0 and res["only_krx"] == 2      # 코드 없는 행은 추측하지 않고 센다
+    assert res["no_code"] == 1 and res["only_fsc"] == 1 and res["only_krx"] == 2      # 코드 없는 행은 추측하지 않고 센다
     assert "단축코드가 없어 대조에서 뺌 1건" in compare_prices.summary(res)
 
 
