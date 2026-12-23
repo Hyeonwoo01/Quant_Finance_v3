@@ -101,4 +101,9 @@ def connected(*names: str) -> bool:
 def forecast():
     """가장 최근 예측. 토큰과 비밀번호를 모두 넣은 화면에서만 읽고, 아니면 None."""
     token = secret("FORECAST_TOKEN")
-    return _load(_forecast, token) if token and secret("APP_PASSWORD") else None
+    if not (token and secret("APP_PASSWORD")):
+        return None
+    found = _load(_forecast, token)
+    if found is None:
+        _forecast.clear()                      # 토큰의 권한을 고치면 기다리지 않고 바로 읽히게
+    return found

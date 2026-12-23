@@ -15,7 +15,8 @@ def show() -> None:
         return
     f = shared.forecast()
     if f is None:
-        st.info("아직 읽을 수 있는 예측 기록이 없습니다. FORECAST_TOKEN이 비공개 저장소를 읽을 수 있는 토큰인지 확인해 주세요.")
+        st.info("예측 기록을 읽지 못했습니다. FORECAST_TOKEN이 만료되지 않았는지, 비공개 저장소를 골라 Contents 읽기 권한을 준 토큰인지 "
+                "확인해 주세요.")
         return
     ranks, at = f["ranks"], f["recorded_at"]
     st.write(f"**{korean_date(f['decision'])} 판단**입니다. {korean_date(at)} {at:%H시 %M분}에 {len(ranks):,}개 종목으로 기록했습니다. "

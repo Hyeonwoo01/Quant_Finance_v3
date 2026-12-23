@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 
 from app.public_data import download
-from collectors.base_client import BaseClient
+from collectors.base_client import BaseClient, RequestFailed
 
 FORECAST_URL = "https://api.github.com/repos/Hyeonwoo01/Quant_Finance_v3_private/contents/forecast_audit/forecasts"
 MODEL_IDS = {"H1_ens_price_v1": "H1", "H2_mlp_price_v1": "H2"}
@@ -23,7 +23,12 @@ def load(token: str, now: datetime = None, client: BaseClient = None) -> dict:
         "Authorization": f"Bearer {token}", "Accept": "application/vnd.github.raw+json"})
     months = pd.period_range(end=f"{now or datetime.now(KST):%Y-%m}", periods=3, freq="M")
     names = [f"{m}.jsonl" for m in months]
-    files = download(names, optional=frozenset(names), client=client)
+    try:
+        files = download(names, optional=frozenset(names), client=client)      # 저장소를 고르지 않은 토큰은 404를 받는다
+    except RequestFailed as e:
+        if e.status in (401, 403):                                             # 틀렸거나 만료됐거나 읽기 권한이 없는 토큰
+            return None
+        raise
     rows = [json.loads(line) for body in files.values() for line in body.decode("utf-8").splitlines() if line]
     df = pd.DataFrame([r for r in rows if r["model_id"] in MODEL_IDS])
     if df.empty:

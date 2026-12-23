@@ -180,6 +180,15 @@ def test_only_the_latest_decision_is_ranked(tmp_path):
     assert f["decision"] == date(2026, 12, 2) and f"{f['recorded_at']:%m-%d %H:%M}" == "12-01 21:30"
     assert f["ranks"].to_dict("index") == {"005935": {"H1": 1, "H2": 3}, "005930": {"H1": 2, "H2": 1}, "000010": {"H1": 3, "H2": 2}}
     assert live_forecasts.load("token", datetime(2027, 6, 1), client) is None                # 최근 석 달에 기록이 없음
+    for status, outcome in ((401, None), (403, None), (500, RequestFailed)):                 # 토큰 문제와 서버 문제를 구별한다
+        class Refuses:
+            def get(self, name, params):
+                raise RequestFailed(f"HTTP {status}", status, 1)
+        if outcome is None:
+            assert live_forecasts.load("token", datetime(2026, 12, 23), Refuses()) is None
+        else:
+            with pytest.raises(outcome):
+                live_forecasts.load("token", datetime(2026, 12, 23), Refuses())
     assert set(live_forecasts.MODEL_IDS) == {h1, h2}
     names = {"005930": "삼성전자"}
     assert [live_forecasts.stock_name(c, names) for c in ("005930", "005935", "999999")] == ["삼성전자", "삼성전자 우선주", "999999"]

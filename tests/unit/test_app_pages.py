@@ -136,6 +136,14 @@ def test_forecast_ranks_need_the_password(monkeypatch):
     assert "이번 달 예측에 없는 종목" in words(at) and not at.dataframe
 
 
+def test_forecast_page_opens_as_soon_as_the_token_is_fixed(monkeypatch):
+    monkeypatch.setattr(live_forecasts, "load", lambda token: None)
+    at = open_page("forecast", APP_PASSWORD=PASSWORD, FORECAST_TOKEN="t").run()
+    assert "만료되지 않았는지" in words(at) and not at.text_input
+    forecast(monkeypatch)
+    assert "2026년 12월 1일 판단" in words(at.run())
+
+
 def test_company_page_shows_the_rank_only_after_unlocking(monkeypatch):
     forecast(monkeypatch)
     for unlocked in (False, True):
