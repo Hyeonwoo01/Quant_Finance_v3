@@ -5,6 +5,7 @@ import time
 import streamlit as st
 
 from app import live_forecasts, public_data
+from app.private_prices import PriceFiles
 from assistant.tools import PitTools
 from collectors.base_client import CollectorError
 
@@ -34,6 +35,11 @@ def assistant_tools() -> PitTools:
     """AI가 부르는 조회 도구. 자료 파일은 물어볼 때 내려받는다."""
     folder, fetch = public_data.assistant_files()
     return PitTools(folder, fetch=fetch)
+
+
+@st.cache_resource(max_entries=1, show_spinner=False)
+def _price_files(token: str) -> PriceFiles:
+    return PriceFiles(token)
 
 
 def _load(loader, *args):
@@ -112,3 +118,9 @@ def forecast():
     if found is None:
         _forecast.clear()                      # 토큰의 권한을 고치면 기다리지 않고 바로 읽히게
     return found
+
+
+def price_files():
+    """주가 파일. 토큰을 넣고 비밀번호로 연 화면에서만 읽고, 아니면 None."""
+    token = secret("FORECAST_TOKEN")
+    return _price_files(token) if token and unlocked() else None

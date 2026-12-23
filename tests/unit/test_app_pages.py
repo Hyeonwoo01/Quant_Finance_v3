@@ -12,10 +12,11 @@ from anthropic import AuthenticationError
 from streamlit.testing.v1 import AppTest
 
 from app import live_forecasts, public_data, shared
+from app.private_prices import PriceFiles
 from assistant import agent
 from assistant.llm_backends import CLAUDE_MODEL, ClaudeBackend
 from assistant.tools import PitTools
-from tests.fixtures import pit_fixture
+from tests.fixtures import pit_fixture, price_files
 from tests.fixtures.app_files import GANA, FakeClient, build
 from tests.unit.test_assistant import ScriptedLLM, claim, results_of, tool_use
 
@@ -245,3 +246,57 @@ def test_chat_explains_what_went_wrong(model):
     model.turns = [lambda m: [NS(type="text", text="3%입니다.")]] * 2                  # 근거를 내지 않고 끝낸 답은 보여 주지 않는다
     at = chat_page().chat_input[0].set_value("기준금리는?").run()
     assert "답을 만들지 못했습니다" in words(at) and "3%입니다" not in words(at)
+
+
+# ---------- 화면에만 띄우는 주가 ----------
+
+@pytest.fixture
+def prices(tmp_path, monkeypatch):
+    repo = price_files.FakeRepo(price_files.build(tmp_path / "prices"))
+    monkeypatch.setattr(shared, "PriceFiles", lambda token: PriceFiles(token, client=repo))
+    return repo
+
+
+def price_turns(code="000010", start="2026-12-15") -> list:
+    """주가를 화면에 띄우고 값 없이 답하는 대본."""
+    return [lambda m: [tool_use("p", "show_stock_price", stock_code=code, start=start)],
+            lambda m: [tool_use("s", "submit_answer", status="ANSWERED", answer="가나전자의 주가를 화면에 띄웠습니다.", abstain_reason=None,
+                                counter_evidence=None, claims=[])]]
+
+
+def test_chat_draws_prices_that_the_model_never_sees(model, prices):
+    at = unlock(open_page("chat", APP_PASSWORD=PASSWORD, ANTHROPIC_API_KEY="k", FORECAST_TOKEN="t").run(), PASSWORD)
+    assert len(at.button) == 4 and "AI에 보내지 않습니다" in words(at)
+    model.turns = price_turns()
+    at = at.chat_input[0].set_value("가나전자 주가는?").run()
+    text = words(at)
+    assert (at.metric[0].label, at.metric[0].value, at.metric[0].delta) == (
+        "가나전자 2026년 12월 21일 종가", "14,507원", "-164원 (-1.12%)")
+    assert "**가나전자** 000010, 2026년 12월 15일부터 +1.7%" in text and "2026년 12월 17일에 액면분할이나 증자" in text
+    assert "“한국거래소 통계정보”, 금융위원회 주식시세정보" in text
+    assert at.dataframe[0].value["종가"].tolist() == [14507, 14671, 14593, 14492, 14271]
+    assert "stamp" not in text and "2번 불러" in text and [e.label for e in at.expander] == ["표로 보기"]       # 맞춰 볼 숫자가 없는 답
+
+    model.turns = price_turns("100010", "2026-12-18")                                    # 앞 답을 함께 보내는 다음 질문
+    at = at.chat_input[0].set_value("마바상사는?").run()
+    assert [m.value for m in at.metric] == ["14,507원", "3,371원"]
+    seen = repr(model.calls)
+    assert "앞선 답: 가나전자의 주가를 화면에 띄웠습니다." in seen and "'name': 'show_stock_price'" in seen
+    values = {n for day in (*price_files.KRX.values(), *price_files.FSC.values()) for close, chg in day.values() for n in (close, close - chg)}
+    values |= {round(v) for m in at.dataframe for v in m.value["종가"]}
+    assert not [v for v in values if str(v) in seen or f"{v:,}" in seen] and "1.12" not in seen
+
+
+def test_chat_explains_prices_it_cannot_read(model, prices):
+    prices.status = 401
+    model.turns = price_turns()
+    at = unlock(open_page("chat", APP_PASSWORD=PASSWORD, ANTHROPIC_API_KEY="k", FORECAST_TOKEN="t").run(), PASSWORD)
+    at = at.chat_input[0].set_value("가나전자 주가는?").run()
+    assert "FORECAST_TOKEN이 만료되지 않았는지" in words(at) and not at.metric
+
+
+def test_chat_has_no_price_tool_without_the_token(model, prices):
+    model.turns = rate_turns("기준금리는 2.75%입니다.", 2.75)
+    at = chat_page().chat_input[0].set_value("기준금리는?").run()
+    assert "넣지 않아 답하지 못합니다" in words(at) and prices.asked == []
+    assert "show_stock_price" not in {t["name"] for t in model.calls[0]["tools"]}

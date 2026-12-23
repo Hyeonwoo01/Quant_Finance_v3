@@ -43,7 +43,8 @@ SYSTEM_PROMPT = """너는 한국 상장사와 산업·거시 데이터를 시점
    value와 unit을 표시한 그대로 적는다 (예: 8,955억 원 → value 8955, unit "억원"). 재무 수치는 basis(당기/당기누적),
    consolidation(CFS/OFS), period_end도 근거 행 그대로 적는다.
 5. 필요한 데이터가 도구에 없거나, 이용 조건상 제공되지 않으면(data_permissions로 확인) status를 ABSTAINED로 하고 이유를 쓴다.
-   주가·XBRL 부문 숫자는 이용 조건상 제공되지 않는다.
+   주가·XBRL 부문 숫자는 이용 조건상 값으로 제공되지 않는다. 주가를 화면에 띄우는 도구가 있으면 그 도구로 띄우고 ANSWERED로 답하되,
+   주가 숫자는 쓰지 않는다.
 6. 투자 판단과 관련된 질문이면 counter_evidence에 반대 근거나 한계(데이터 범위, 기간, 기준)를 함께 쓴다. 매수·매도 권유는 하지 않는다.
 7. 회사는 find_company로 corp_code를 먼저 찾는다. 같은 이름이 여럿이면 가장 정확히 일치하는 회사를 쓰고 답에 밝힌다.
 8. 다 조사했으면 반드시 submit_answer 도구로 답을 낸다. 답은 한국어로, 짧고 분명하게 쓴다."""
@@ -213,14 +214,15 @@ def server_params(data_dir: str):
 
 async def ask(question: str, *, source: Union[str, PitTools], as_of: Optional[str] = None, provider: str = "anthropic",
               model: Optional[str] = None, api_key: Optional[str] = None, max_steps: int = MAX_STEPS, llm=None,
-              history=(), on_tool=None) -> AgentResult:
+              history=(), on_tool=None, screen_tools=()) -> AgentResult:
     """질문 하나에 답한다. source가 데이터 디렉터리면 MCP 서버를 하위 프로세스(stdio)로, PitTools면 같은 프로세스에서 띄운다.
-    provider: anthropic(Claude) 또는 openai(GPT). api_key를 비우면 각 SDK가 환경변수에서 읽는다. llm: 테스트용 클라이언트."""
+    provider: anthropic(Claude) 또는 openai(GPT). api_key를 비우면 각 SDK가 환경변수에서 읽는다. llm: 테스트용 클라이언트.
+    screen_tools: 결과를 모델이 아니라 화면에 보이는 도구 함수. 화면이 PitTools로 부를 때만 쓴다."""
     from mcp import Client
     from assistant.mcp_server import build_server
     t = parse_as_of(as_of)
     backend = make_backend(provider, model=model, system=SYSTEM_PROMPT, client=llm, api_key=api_key)
-    server = build_server(source) if isinstance(source, PitTools) else server_params(source)
+    server = build_server(source, screen_tools) if isinstance(source, PitTools) else server_params(source)
     try:
         async with Client(server) as mcp_client:
             return await Agent(backend, mcp_client, as_of_utc=t, max_steps=max_steps, on_tool=on_tool).ask(question, history)

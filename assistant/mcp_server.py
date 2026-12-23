@@ -35,8 +35,9 @@ def _call(fn, *args):
         raise McpToolError(str(e)) from e
 
 
-def build_server(source: Union[str, PitTools]) -> MCPServer:
-    """source: 데이터 디렉터리, 또는 이미 만든 PitTools (화면이 같은 프로세스에서 쓸 때)."""
+def build_server(source: Union[str, PitTools], screen_tools=()) -> MCPServer:
+    """source: 데이터 디렉터리, 또는 이미 만든 PitTools (화면이 같은 프로세스에서 쓸 때).
+    screen_tools: 화면이 더하는 도구 함수. 바깥 클라이언트에 여는 서버(main)에는 넣지 않는다."""
     tools = source if isinstance(source, PitTools) else PitTools(source)
     mcp = MCPServer("quant-pit-data", instructions=INSTRUCTIONS)
 
@@ -78,6 +79,8 @@ def build_server(source: Union[str, PitTools]) -> MCPServer:
         """한 시리즈의 최근 관측값."""
         return _call(tools.get_macro_series, series, as_of, last_n)
 
+    for tool in screen_tools:
+        mcp.tool(annotations=READ_ONLY)(tool)
     return mcp
 
 
