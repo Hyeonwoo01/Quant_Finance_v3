@@ -31,14 +31,25 @@ MACRO_SERIES = {SERIES_KCS: "KR", SERIES_ECOS: "KR", SERIES_EIA: "US"}   # serie
 MACRO_CONFIG = Path(__file__).resolve().parent.parent / "config" / "macro_series.json"
 TRADE_MEASURES = {"export_usd": "수출액", "export_kg": "수출 중량", "import_usd": "수입액", "import_kg": "수입 중량"}
 # 계정을 지정하지 않았을 때 돌려주는 주요 계정 (IFRS·DART 표준 계정 ID)
-KEY_ACCOUNTS = ("ifrs-full_Revenue", "dart_OperatingIncomeLoss", "ifrs-full_ProfitLoss", "ifrs-full_Assets",
-                "ifrs-full_Liabilities", "ifrs-full_Equity")
+KEY_ACCOUNTS = ("ifrs-full_Revenue", "dart_OperatingIncomeLoss", "ifrs-full_ProfitLossFromOperatingActivities", "ifrs-full_ProfitLoss",
+                "ifrs-full_Assets", "ifrs-full_Liabilities", "ifrs-full_Equity")
+# 흔히 쓰는 말이 가리키는 표준 계정. 회사마다 적는 이름이 달라 이름만으로는 놓친다: 코스피 회사 셋 중 하나는 매출을 '수익'이나
+# '영업수익'으로 적고, 분기보고서의 순이익은 '분기순이익'인 곳이 많고, 금융회사의 영업이익은 계정 ID도 다르다
+PLAIN_NAMES = {"매출액?|영업수익|수익": ("ifrs-full_Revenue",),
+               "영업(이익|손익|손실)": ("dart_OperatingIncomeLoss", "ifrs-full_ProfitLossFromOperatingActivities"),
+               "순(이익|손익|손실)": ("ifrs-full_ProfitLoss",)}
 ATTRIBUTION = {"OpenDART": "출처: 금융감독원 전자공시시스템(DART)", "KCS": "출처: 관세청, 공공데이터포털",
                "BOK": "출처: 한국은행 ECOS", "EIA": "Source: U.S. Energy Information Administration"}
 
 
 class ToolError(ValueError):
     """잘못된 입력 (모델에 오류로 돌려준다)."""
+
+
+def standard_accounts(name: Optional[str]) -> tuple:
+    """'매출', '당기순이익(손실)'처럼 흔히 쓰는 이름 → 표준 계정 ID. '매출원가'처럼 다른 계정이면 빈 값."""
+    plain = re.sub(r"\s|\(.*?\)", "", name or "")
+    return next((ids for words, ids in PLAIN_NAMES.items() if re.fullmatch(f"(연결|별도|당기|분기|반기|누적)*({words})", plain)), ())
 
 
 def parse_as_of(as_of: Optional[str], now: Optional[datetime] = None) -> datetime:
@@ -194,6 +205,7 @@ class PitTools:
 
         consolidation: CFS(연결) 또는 OFS(별도). statement: BS·IS·CIS·CF 중 하나(선택).
         account_query: 계정명 일부 또는 계정 ID(예: '영업이익', 'ifrs-full_Revenue'). 비우면 주요 계정.
+            매출·영업이익·순이익은 회사가 다른 이름으로 적었어도 손익계산서의 표준 계정으로 찾는다.
         basis: '당기'는 그 분기(3개월) 또는 시점 잔액, '당기누적'은 연초부터 누적.
         """
         t, corp_code = parse_as_of(as_of, self.now()), _corp_code(corp_code)
@@ -202,7 +214,7 @@ class PitTools:
         if statement and statement not in ("BS", "IS", "CIS", "CF"):
             raise ToolError("statement는 BS·IS·CIS·CF 중 하나")
         df = self._query(t, SERIES_FS, [corp_code], entity_id=corp_code)
-        rows, reports = [], {}
+        rows, reports, standard = [], {}, standard_accounts(account_query)
         for r in df.itertuples():
             fs_div, sj, aid, anm, basis = (r.metric_id.split("|") + [""] * 5)[:5]
             reports.setdefault(r.source_document_id, {"rcept_no": r.source_document_id,
@@ -210,11 +222,12 @@ class PitTools:
             if fs_div != consolidation or (statement and sj != statement):
                 continue
             if account_query:
-                if account_query not in aid and account_query.replace(" ", "") not in anm.replace(" ", ""):
+                if (account_query not in aid and account_query.replace(" ", "") not in anm.replace(" ", "")
+                        and not (aid in standard and sj in ("IS", "CIS"))):
                     continue
             elif aid not in KEY_ACCOUNTS:
                 continue
-            rows.append({"consolidation": fs_div, "statement": sj, "account_id": aid, "account_name": anm,
+            rows.append({"corp_code": corp_code, "consolidation": fs_div, "statement": sj, "account_id": aid, "account_name": anm,
                          "basis": basis.split("#")[0], "period_end": _iso(r.observation_period_end),
                          "value": r.value, "unit": r.unit, "rcept_no": r.source_document_id, **self._evidence(r)})
         rows.sort(key=lambda x: (x["period_end"] or "", x["statement"], x["account_id"], x["basis"]), reverse=True)

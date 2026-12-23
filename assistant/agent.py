@@ -214,14 +214,15 @@ def server_params(data_dir: str):
 
 async def ask(question: str, *, source: Union[str, PitTools], as_of: Optional[str] = None, provider: str = "anthropic",
               model: Optional[str] = None, api_key: Optional[str] = None, max_steps: int = MAX_STEPS, llm=None,
-              history=(), on_tool=None, screen_tools=()) -> AgentResult:
+              history=(), on_tool=None, screen_tools=(), screen_note="") -> AgentResult:
     """질문 하나에 답한다. source가 데이터 디렉터리면 MCP 서버를 하위 프로세스(stdio)로, PitTools면 같은 프로세스에서 띄운다.
     provider: anthropic(Claude) 또는 openai(GPT). api_key를 비우면 각 SDK가 환경변수에서 읽는다. llm: 테스트용 클라이언트.
-    screen_tools: 결과를 모델이 아니라 화면에 보이는 도구 함수. 화면이 PitTools로 부를 때만 쓴다."""
+    screen_tools: 결과를 모델이 아니라 화면에 보이는 도구 함수. 화면이 PitTools로 부를 때만 쓴다.
+    screen_note: 화면이 답과 함께 스스로 보여 주는 것. 모델이 그것과 어긋나게 답하지 않도록 지침 끝에 붙인다."""
     from mcp import Client
     from assistant.mcp_server import build_server
     t = parse_as_of(as_of)
-    backend = make_backend(provider, model=model, system=SYSTEM_PROMPT, client=llm, api_key=api_key)
+    backend = make_backend(provider, model=model, system=SYSTEM_PROMPT + screen_note, client=llm, api_key=api_key)
     server = build_server(source, screen_tools) if isinstance(source, PitTools) else server_params(source)
     try:
         async with Client(server) as mcp_client:

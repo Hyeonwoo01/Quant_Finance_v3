@@ -5,6 +5,7 @@ assistant/eval의 평가 세트로 실제 모델에서 잰다.
 """
 import asyncio
 import json
+from datetime import date
 from types import SimpleNamespace as NS
 
 import pytest
@@ -12,8 +13,11 @@ from mcp import Client
 
 from assistant.agent import SUBMIT_TOOL, SYSTEM_PROMPT, Agent, ask_sync, mcp_tools_to_claude
 from assistant.mcp_server import build_server
-from assistant.tools import MACRO_CONFIG, PitTools, ToolError, macro_labels, parse_as_of
+from assistant.tools import MACRO_CONFIG, PitTools, ToolError, macro_labels, parse_as_of, standard_accounts
 from assistant.verify import ABSTAINED, VERIFIED, WARNING, EvidenceIndex, _numbers_in, render, verify_answer
+from core.source_registry import default_registry
+from storage.pit_store import PITFileStore
+from tests.fixtures.app_files import GANA, statement
 from tests.fixtures.pit_fixture import AS_OF, AS_OF_EARLY, INJECTION, SAMSUNG, SL, build
 
 
@@ -71,6 +75,37 @@ def test_find_company_and_financial_filters(data_dir):
     assert s[0]["value"] == 2.75 and s[0]["period_end"] == "2026-10-31"
     with pytest.raises(ToolError, match="list_macro_series"):
         t.get_macro_series("fsc_krx_stock_price:ohlcv", AS_OF)
+
+
+def test_plain_words_find_accounts_that_the_company_named_differently(tmp_path):
+    """코스피 회사 셋 중 하나는 매출을 '수익'이나 '영업수익'으로 적어, '매출'로 찾으면 매출채권만 나왔다 (2026-12-23)."""
+    rows = [("CFS", "IS", "ifrs-full_Revenue", "영업수익", 100, 300), ("CFS", "IS", "ifrs-full_CostOfSales", "매출원가", 60, 170),
+            ("CFS", "IS", "ifrs-full_ProfitLossFromOperatingActivities", "영업손실", -5, -9),
+            ("CFS", "IS", "ifrs-full_ProfitLoss", "분기순손익", -7, -12), ("CFS", "CF", "ifrs-full_ProfitLoss", "분기순손익", -12, None)]
+    PITFileStore(tmp_path, default_registry()).append(statement(GANA, "20261116000001", date(2026, 9, 30), rows))
+    t = PitTools(tmp_path)
+
+    def found(query):
+        return {(r["statement"], r["account_name"]) for r in t.get_financials(GANA, account_query=query)["rows"]}
+    assert found("매출") == {("IS", "영업수익"), ("IS", "매출원가")} and found("매출원가") == {("IS", "매출원가")}
+    assert found("영업이익") == {("IS", "영업손실")} == found("영업손익 (손실)")
+    assert found("당기순이익") == {("IS", "분기순손익")}                     # 현금흐름표의 누적 금액까지 끌어오지 않는다
+    assert ("IS", "영업손실") in found(None)                                # 금융회사의 영업이익도 주요 계정이다
+    for other in ("매출채권", "매출총이익", "영업이익률", "지배기업 소유주지분 순이익", "", None):
+        assert standard_accounts(other) == ()
+
+    index = EvidenceIndex()
+    row = next(r for r in t.get_financials(GANA, account_query="매출")["rows"] if (r["account_name"], r["basis"]) == ("영업수익", "당기"))
+    index.add_tool_result("get_financials", "t", row)
+    for metric, status in (("매출", VERIFIED), ("매출액", VERIFIED), ("매출원가", WARNING)):
+        c = verify_answer({"status": "ANSWERED", "answer": "매출은 100억 원", "claims": [
+            claim("매출 100억 원", row["evidence_id"], 100, "억원", metric=metric)]}, index).claims[0]
+        assert c["status"] == status and (c["corp_code"], c["account_id"]) == (GANA, "ifrs-full_Revenue")
+    for row in t.get_financials(GANA, account_query="분기순손익")["rows"]:      # 이름은 같지만 현금흐름표의 "당기"는 연초부터 누적이다
+        index.add_tool_result("get_financials", "t", row)
+        c = verify_answer({"status": "ANSWERED", "answer": "순손실", "claims": [
+            claim("순손실", row["evidence_id"], row["value"], "원", metric="당기순이익")]}, index).claims[0]
+        assert c["status"] == (WARNING if row["statement"] == "CF" else VERIFIED)
 
 
 # ---------- MCP 서버 ----------
@@ -316,8 +351,9 @@ def test_ask_in_process_with_history_and_progress(data_dir):
     """화면이 쓰는 길: 서버를 따로 띄우지 않고, 앞선 대화를 함께 보내고, 어떤 도구를 쓰는지 알린다."""
     llm, seen = ScriptedLLM([lambda m: [tool_use("l", "list_macro_series")], abstain]), []
     res = ask_sync("그럼 지난달은?", source=PitTools(data_dir), as_of=AS_OF, llm=llm, on_tool=seen.append,
-                   history=[("기준금리는?", "2.75%입니다.")])
+                   history=[("기준금리는?", "2.75%입니다.")], screen_note="\n\n화면 안내: 그래프를 붙인다.")
     assert res.status == ABSTAINED and res.question == "그럼 지난달은?" and seen == ["list_macro_series", "submit_answer"]
+    assert llm.calls[0]["system"] == SYSTEM_PROMPT + "\n\n화면 안내: 그래프를 붙인다."
     first = llm.calls[0]["messages"]
     assert len(first) == 1 and first[0]["role"] == "user"
     text = first[0]["content"]

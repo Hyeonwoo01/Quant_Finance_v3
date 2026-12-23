@@ -29,8 +29,9 @@
 
 **AI에게 묻기**는 모아 둔 공시와 재무제표, 산업·거시 지표에서 답을 찾는 챗봇입니다. "삼성전자의 최근 분기 영업이익은?"처럼 물으면
 AI(Claude 또는 GPT)가 필요한 자료를 골라 읽고 답합니다. 답에 쓴 숫자는 프로그램이 원래 자료와 다시 맞춰 본 뒤 확인, 주의, 보류 가운데
-하나로 표시합니다. 자료로 답할 수 없는 질문은 보류하게 했습니다. 주가는 이용 조건 때문에 AI에 보내지 않습니다. 주가를 물으면 AI는 종목과 기간만
-고르고, 프로그램이 종가와 그래프를 화면에 바로 띄웁니다. 구조는 [8절](#8-ai-어시스턴트-dart--mcp--agent)에 있습니다.
+하나로 표시합니다. 자료로 답할 수 없는 질문은 보류하게 했습니다. 매출, 영업이익, 순이익을 물으면 프로그램이 답 아래에 최근 3년의 분기별 그래프를
+그립니다. 주가는 이용 조건 때문에 AI에 보내지 않습니다. 주가를 물으면 AI는 종목과 기간만 고르고, 프로그램이 종가와 그래프를 화면에 바로 띄웁니다.
+구조는 [8절](#8-ai-어시스턴트-dart--mcp--agent)에 있습니다.
 
 > **English summary.** Live app (in Korean): <https://quantfinance-hyeonwooan.streamlit.app>. A research platform that adds US/global industry and macro data to Korean equity analysis and
 > tests, strictly point-in-time, whether that information actually improves forecasts, risk and valuation.
@@ -233,6 +234,7 @@ Quant_Finance_v3/
 │   ├── streamlit_app.py             # 시작 파일: 메뉴
 │   ├── views/                       # 모델 성적 · 이번 달 예측 · 회사별 실적과 공시 · AI에게 묻기
 │   ├── public_data.py               # data 브랜치의 공시·재무를 내려받아 분기 실적으로 정리
+│   ├── company_results.py           # 분기·연간 실적 그래프와 표 (회사별 실적과 AI에게 묻기가 함께 씀)
 │   ├── live_forecasts.py            # 비공개 저장소에서 가장 최근 예측 기록 읽기
 │   ├── shared.py · formatting.py    # 캐시·비밀번호, 금액과 증감 표현
 │   └── model_results.json           # 화면에 보이는 성적 (가이드의 기록과 같은지 테스트로 확인)
@@ -473,7 +475,8 @@ QF_DATA_DIR=data python -m assistant.mcp_server
 
 Claude Code에 붙이려면 저장소 루트에서: `claude mcp add --transport stdio --env QF_DATA_DIR=$PWD/data quant-pit-data -- python -m assistant.mcp_server`
 
-화면에서 묻기: 9절의 "AI에게 묻기" 화면이 이 어시스턴트를 그대로 씁니다. 필요한 파일만 `data` 브랜치에서 내려받아 읽습니다.
+화면에서 묻기: 9절의 "AI에게 묻기" 화면이 이 어시스턴트를 그대로 씁니다. 필요한 파일만 `data` 브랜치에서 내려받아 읽습니다. 답 아래의 분기별 실적
+그래프는 모델이 아니라 프로그램이 그립니다. 답의 근거로 쓴 회사와 계정을 보고 정합니다([`app/views/chat.py`](app/views/chat.py)).
 
 평가 (가이드 14-4): [`assistant/eval/golden.jsonl`](assistant/eval/golden.jsonl)의 질문 7개를 실제 모델로 돌려 답·보류 판단, 도구 선택, 근거 연결, 주장 VERIFIED 비율, 근거 없는 숫자 수를 잽니다.
 보류해야 맞는 질문(시세처럼 이용 조건상 막힌 데이터, 수집 시작 전 시점, 미래)도 들어 있습니다.
@@ -498,7 +501,7 @@ streamlit run app/streamlit_app.py
 | 모델 성적 | 질문별 판정, 연도별 순위 예측력, 새 모델의 합격 기준, 수익의 출처 | 누구나 |
 | 회사별 실적과 공시 | 분기·연간 실적(2015년부터, 분기는 2016년부터), 증자·자사주·잠정 실적 공시와 원문 링크 | 누구나 |
 | 이번 달 예측 | H1·H2가 매긴 종목 순위 | 비밀번호 |
-| AI에게 묻기 | 공시·재무·산업·거시 지표에 대한 답과 근거 (8절), 종목의 종가와 그래프(한 번에 1년까지) | 비밀번호 |
+| AI에게 묻기 | 공시·재무·산업·거시 지표에 대한 답과 근거 (8절), 물어본 회사의 분기별 실적 그래프, 종목의 종가와 그래프(한 번에 1년까지) | 비밀번호 |
 
 <img src="docs/images/yearly.png" width="60%" alt="모델 성적 화면의 연도별 순위 상관 막대그래프. 2016년부터 2026년 9월까지 모든 막대가 0보다 큼">
 

@@ -62,7 +62,8 @@ def build_server(source: Union[str, PitTools], screen_tools=()) -> MCPServer:
 
     @mcp.tool(annotations=READ_ONLY)
     def get_financials(corp_code: CorpCode, as_of: AsOf = None,
-                       account_query: Annotated[Optional[str], Field(description="계정명 일부 또는 계정 ID (예: 영업이익, ifrs-full_Revenue). 비우면 주요 계정")] = None,
+                       account_query: Annotated[Optional[str], Field(description="계정명 일부 또는 계정 ID (예: 영업이익, ifrs-full_Revenue). 매출·영업이익·순이익은 회사가 "
+                                                                              "다른 이름으로 적었어도 찾는다. 비우면 주요 계정")] = None,
                        consolidation: Annotated[str, Field(description="CFS(연결) 또는 OFS(별도)")] = "CFS",
                        statement: Annotated[Optional[str], Field(description="BS·IS·CIS·CF 중 하나 (선택)")] = None) -> dict:
         """정기보고서 재무제표 값. basis '당기'는 그 분기(3개월) 값 또는 기말 잔액, '당기누적'은 연초부터 누적."""

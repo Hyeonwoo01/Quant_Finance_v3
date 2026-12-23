@@ -14,6 +14,8 @@ from dataclasses import asdict, dataclass, field
 from decimal import Decimal, InvalidOperation
 from typing import Any, Optional
 
+from assistant.tools import standard_accounts
+
 VERIFIED, WARNING, ABSTAINED = "VERIFIED", "WARNING", "ABSTAINED"
 
 # 표시 단위 → (기준 단위, 배수). 기준 단위가 같아야 비교한다
@@ -52,6 +54,8 @@ class ClaimCheck:
     source_url: Optional[str] = None
     attribution: Optional[str] = None
     available_at_utc: Optional[str] = None
+    corp_code: Optional[str] = None         # 재무제표에서 찾은 근거면 어느 회사의 어느 계정인지
+    account_id: Optional[str] = None
 
 
 @dataclass
@@ -138,7 +142,9 @@ def _meaning_problems(claim: dict, row: dict) -> list:
     metric = _name(claim.get("metric"))
     if metric:
         names = [_name(row.get(k)) for k in ("account_name", "account_id", "label", "report_nm")]
-        if not any(metric in n or (n and n in metric) for n in names):
+        # '매출'이라고 쓰고 '영업수익' 행을 댄 경우. 현금흐름표의 순이익은 연초부터 누적이라 손익계산서의 행만 같은 것으로 본다
+        same_account = row.get("statement") in ("IS", "CIS") and row.get("account_id") in standard_accounts(claim.get("metric"))
+        if not same_account and not any(metric in n or (n and n in metric) for n in names):
             p.append(f"지표 불일치 가능: 주장 '{claim.get('metric')}' / 근거 {[n for n in names if n]}")
     return p
 
@@ -183,7 +189,8 @@ def verify_answer(submission: dict, index: EvidenceIndex) -> Verification:
         ev = index.items[eid]
         problems = [x for x in [_value_problem(c, ev.row)] if x] + _meaning_problems(c, ev.row)
         checks.append(ClaimCheck(c.get("text", ""), eid, WARNING if problems else VERIFIED, problems,
-                                 ev.row.get("source_url"), ev.row.get("attribution"), ev.row.get("available_at_utc")))
+                                 ev.row.get("source_url"), ev.row.get("attribution"), ev.row.get("available_at_utc"),
+                                 ev.row.get("corp_code"), ev.row.get("account_id")))
     claimed = set()
     for c in claims:
         for s in _numbers_in(f"{c.get('text', '')} {c.get('value', '')}"):
