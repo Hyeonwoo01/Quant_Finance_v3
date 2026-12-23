@@ -1,0 +1,37 @@
+{
+  "code_version": "d8cc5b0ef94b02d64ffb83662de9ced71d13412d",
+  "contract_id": "kcs_itemtrade_v1",
+  "counts": {},
+  "errors": [
+    "HS8542 202510~202609: RequestFailed: https://apis.data.go.kr/1220000/Itemtrade/getItemtradeList {'serviceKey': '***', 'strtYymm': '202510', 'endYymm': '202609', 'hsSgn': '8542'}: 네트워크 오류 URLError, 5회 시도 후 실패",
+    "HS8542 202610~202612: RequestFailed: https://apis.data.go.kr/1220000/Itemtrade/getItemtradeList {'serviceKey': '***', 'strtYymm': '202610', 'endYymm': '202612', 'hsSgn': '8542'}: 네트워크 오류 URLError, 5회 시도 후 실패",
+    "HS8901 202510~202609: RequestFailed: https://apis.data.go.kr/1220000/Itemtrade/getItemtradeList {'serviceKey': '***', 'strtYymm': '202510', 'endYymm': '202609', 'hsSgn': '8901'}: 네트워크 오류 URLError, 5회 시도 후 실패",
+    "HS8901 202610~202612: RequestFailed: https://apis.data.go.kr/1220000/Itemtrade/getItemtradeList {'serviceKey': '***', 'strtYymm': '202610', 'endYymm': '202612', 'hsSgn': '8901'}: 네트워크 오류 URLError, 5회 시도 후 실패",
+    "HS8703 202510~202609: RequestFailed: https://apis.data.go.kr/1220000/Itemtrade/getItemtradeList {'serviceKey': '***', 'strtYymm': '202510', 'endYymm': '202609', 'hsSgn': '8703'}: 네트워크 오류 URLError, 5회 시도 후 실패",
+    "HS8703 202610~202612: RequestFailed: https://apis.data.go.kr/1220000/Itemtrade/getItemtradeList {'serviceKey': '***', 'strtYymm': '202610', 'endYymm': '202612', 'hsSgn': '8703'}: 네트워크 오류 URLError, 5회 시도 후 실패",
+    "HS850760 202510~202609: RequestFailed: https://apis.data.go.kr/1220000/Itemtrade/getItemtradeList {'serviceKey': '***', 'strtYymm': '202510', 'endYymm': '202609', 'hsSgn': '850760'}: 네트워크 오류 URLError, 5회 시도 후 실패",
+    "HS850760 202610~202612: RequestFailed: https://apis.data.go.kr/1220000/Itemtrade/getItemtradeList {'serviceKey': '***', 'strtYymm': '202610', 'endYymm': '202612', 'hsSgn': '850760'}: 네트워크 오류 URLError, 5회 시도 후 실패"
+  ],
+  "finished_at_utc": "2026-12-23T21:57:59.821120+00:00",
+  "permission": {
+    "approval_status": "approved_for_redistribution",
+    "attribution_required": true,
+    "license_url": "https://www.data.go.kr/data/15101609/openapi.do",
+    "permission_reference": "공공데이터포털 데이터셋 15101609 '이용허락범위 제한 없음' (2026-11-09 확인)"
+  },
+  "requests": [],
+  "run_id": "20261223T213655Z",
+  "schema_version": "manifest-1",
+  "source_id": "kcs_itemtrade",
+  "started_at_utc": "2026-12-23T21:36:55.254053+00:00",
+  "status": "failed",
+  "target": {
+    "hs_codes": [
+      "8542",
+      "8901",
+      "8703",
+      "850760"
+    ]
+  },
+  "warnings": []
+}
