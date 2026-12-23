@@ -13,7 +13,7 @@ from assistant.agent import ask_sync
 from assistant.llm_backends import provider_errors
 
 PROVIDERS = {"anthropic": "ANTHROPIC_API_KEY", "openai": "OPENAI_API_KEY"}      # 둘 다 있으면 앞의 것을 쓴다
-EXAMPLES = ("삼성전자의 최근 분기 영업이익은?", "반도체 수출은 최근 석 달 동안 어떻게 변했어?", "한국은행 기준금리는 지금 몇 퍼센트야?")
+EXAMPLES = ("삼성전자의 최근 분기 영업이익은?", "한국은행 기준금리는 지금 몇 퍼센트야?", "반도체 수출은 최근 석 달 동안 어떻게 변했어?")
 PRICE_EXAMPLE = "삼성전자의 최근 석 달 주가를 보여 줘"
 REMEMBER = 3                                    # 이어서 물을 수 있게 함께 보내는 앞선 질문과 답의 수
 STEPS = {"find_company": "회사를 찾는 중", "search_dart_filings": "공시를 찾는 중", "get_financials": "재무제표를 읽는 중",
@@ -56,7 +56,10 @@ def price_chart(table: pd.DataFrame) -> alt.LayerChart:
 
 
 def show_price(code: str, table) -> None:
-    """종목 하나의 그래프와 최근 종가. 읽지 못했으면 표 대신 이유가 온다. 새 답이 나오면 화면이 답의 끝으로 내려가므로 종가를 그래프 아래에 둔다."""
+    """종목 하나의 최근 종가와 그래프. 읽지 못했으면 표 대신 이유가 온다.
+
+    새 답이 나오면 화면이 맨 아래로 내려간다. 그래프 아래에 글을 더하면 그래프가 위로 밀려 보이지 않으므로 표만 둔다.
+    """
     if isinstance(table, str):
         st.warning(table)
         return
@@ -64,16 +67,17 @@ def show_price(code: str, table) -> None:
     change, several = int(last["close"] - last["base"]), len(table) > 1
     st.markdown(f"**{last['name']}** {code}"
                 + (f", {korean_date(first['day'])}부터 {last['price'] / first['price'] - 1:+.1%}" if several else ""))
-    if several:
-        st.altair_chart(price_chart(table), alt=f"{last['name']}의 {korean_date(first['day'])}부터 {korean_date(last['day'])}까지 종가")
-    st.metric(f"{last['name']} {korean_date(last['day'])} 종가", f"{last['close']:,}원", f"{change:+,}원 ({change / last['base']:+.2%})",
-              delta_color="red" if change > 0 else "blue", delta_description="전일 대비")
     fixed = table.loc[table["rebased"], "day"]
-    st.caption(" ".join([
-        "실시간 시세가 아니라 다음 거래일 오후에 들어오는 종가입니다.",
-        *([f"{', '.join(map(korean_date, fixed))}에 액면분할이나 증자 등으로 기준가가 바뀌어 그 전 가격은 바뀐 기준에 맞춰 고쳤습니다."] if len(fixed) else []),
-        f"{', '.join(SOURCE_NAMES[s] for s in table['series'].unique())}를 사용한 결과입니다."]))
+    if len(fixed):
+        st.caption(f"{', '.join(map(korean_date, fixed))}에 액면분할이나 증자 등으로 기준가가 바뀌어 그 전 가격은 바뀐 기준에 맞춰 고쳤습니다.")
+    price, chart = st.columns([1, 2])
+    with price:
+        st.metric(f"{korean_date(last['day'])} 종가", f"{last['close']:,}원", f"{change:+,}원 ({change / last['base']:+.2%})",
+                  delta_color="red" if change > 0 else "blue", delta_description="전일 대비")
+        st.caption("실시간 시세가 아니라 다음 거래일 오후에 들어오는 종가입니다. "
+                   f"{', '.join(SOURCE_NAMES[s] for s in table['series'].unique())}를 사용한 결과입니다.")
     if several:
+        chart.altair_chart(price_chart(table), alt=f"{last['name']}의 {korean_date(first['day'])}부터 {korean_date(last['day'])}까지 종가")
         with st.expander("표로 보기"):
             t = table.iloc[::-1]
             st.dataframe(pd.DataFrame({"날짜": t["day"], "종가": t["price"].round().astype(int), "전일 대비": t["close"] / t["base"] * 100 - 100}),
@@ -83,15 +87,18 @@ def show_price(code: str, table) -> None:
 
 
 def show_answer(r: dict) -> None:
-    answer, check = r["submission"], r["verification"]
-    if answer is None:
+    """AI의 답과 근거를 먼저, 프로그램이 그린 주가를 끝에 보인다."""
+    if r["submission"] is None:
         st.warning(f"답을 만들지 못했습니다. 질문을 더 좁혀 다시 물어봐 주세요. ({r['error']})")
     else:
-        st.markdown(plain_markdown(answer["answer"]))
+        show_submission(r)
     for code, table in r.get("prices", {}).items():
         show_price(code, table)
-    if answer is None:
-        return
+
+
+def show_submission(r: dict) -> None:
+    answer, check = r["submission"], r["verification"]
+    st.markdown(plain_markdown(answer["answer"]))
     if answer.get("abstain_reason"):
         st.markdown(f"**보류한 이유** {plain_markdown(answer['abstain_reason'])}")
     if answer.get("counter_evidence"):
@@ -136,12 +143,18 @@ def answer(question: str, history: list):
     return None
 
 
+def pick(question: str) -> None:
+    st.session_state["picked"] = question
+
+
 def show() -> None:
     st.title("AI에게 묻기")
     st.write("모아 둔 공시, 재무제표, 산업·거시 지표에서 근거를 찾아 답합니다. 답에 쓴 숫자는 프로그램이 근거와 다시 맞춰 봅니다.")
     prices = bool(shared.secret("FORECAST_TOKEN"))
-    st.caption("재무제표는 코스피 회사의 2026년 3분기 보고서부터, 공시는 2026년 11월 접수분부터 있습니다. 주가는 이용 조건 때문에 AI에 "
-               + ("보내지 않습니다. 물어보면 AI는 종목과 기간만 고르고, 프로그램이 그래프를 화면에 띄웁니다." if prices else "넣지 않아 답하지 못합니다."))
+    st.caption("재무제표는 코스피 회사의 2026년 3분기 보고서부터, 공시는 2026년 11월 접수분부터 있는 금융감독원 전자공시시스템(DART) 자료입니다. "
+               + ("주가를 물으면 종가 그래프를 화면에 띄웁니다. 이용 조건 때문에 주가 숫자는 AI에 보내지 않습니다. " if prices else
+                  "주가는 이용 조건 때문에 AI에 넣지 않아 답하지 못합니다. ")
+               + "검증 기록이며 투자 권유가 아닙니다.")
     if not any(shared.secret(key) for key in PROVIDERS.values()):
         shared.connected("ANTHROPIC_API_KEY")
         return
@@ -154,11 +167,8 @@ def show() -> None:
             st.markdown(plain_markdown(turn["question"]))
         with st.chat_message("assistant", avatar=AVATARS["assistant"]):
             show_answer(turn)
-    question = st.chat_input(f"공시, 재무,{' 주가,' if prices else ''} 지표를 물어보세요", max_chars=500)
-    if not history and not question:
-        with st.container(horizontal=True):
-            clicked = [e for e in (*EXAMPLES, *([PRICE_EXAMPLE] if prices else [])) if st.button(e)]
-        question = clicked[0] if clicked else None
+    question = (st.chat_input(f"공시, 재무,{' 주가,' if prices else ''} 지표를 물어보세요", max_chars=500)
+                or st.session_state.pop("picked", None))
     if question:
         with st.chat_message("user", avatar=AVATARS["user"]):
             st.markdown(plain_markdown(question))
@@ -167,9 +177,13 @@ def show() -> None:
         if result:
             history.append(result)
             st.rerun()
-    if history and st.button("대화 지우기", type="tertiary"):
-        history.clear()
-        st.rerun()
+    asked = {turn["question"] for turn in history}
+    left = [e for e in (*([PRICE_EXAMPLE] if prices else []), *EXAMPLES) if e not in asked]
+    with st.container(horizontal=True):
+        for example in left[:1] if history else left:                     # 답 아래에는 한 줄에 들어가게 하나만. 줄이 늘면 답이 화면 위로 밀린다
+            st.button(example, on_click=pick, args=(example,))
+        if history:
+            st.button("대화 지우기", type="tertiary", on_click=history.clear)
 
 
 show()

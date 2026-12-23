@@ -72,7 +72,15 @@ def test_results_page_shows_verdicts_trials_and_that_profit_is_simulated():
 def test_whole_app_opens_on_the_results_page():
     at = AppTest.from_file(str(APP / "streamlit_app.py"), default_timeout=30).run()
     text = words(at)
-    assert "한국 주식 순위 예측 성적표" in text and "한국거래소 통계정보" in text and "투자 권유가 아닙니다" in text
+    assert "한국 주식 순위 예측 성적표" in text and "한국거래소 통계정보" in text
+
+
+@pytest.mark.parametrize("page", ["results", "forecast", "company", "chat"])
+def test_every_page_says_once_that_it_is_not_advice(page):
+    at = AppTest.from_file(str(APP / "streamlit_app.py"), default_timeout=30).run()
+    at = at.switch_page(f"views/{page}.py").run()
+    assert words(at).count("투자 권유가 아닙니다") == 1
+    assert len(at.divider) == (page != "chat")             # 대화 화면은 답이 바닥에 와야 해서 바닥 글 대신 위에 적는다
 
 
 # ---------- 회사별 실적과 공시 ----------
@@ -271,11 +279,13 @@ def test_chat_draws_prices_that_the_model_never_sees(model, prices):
     at = at.chat_input[0].set_value("가나전자 주가는?").run()
     text = words(at)
     assert (at.metric[0].label, at.metric[0].value, at.metric[0].delta) == (
-        "가나전자 2026년 12월 21일 종가", "14,507원", "-164원 (-1.12%)")
+        "2026년 12월 21일 종가", "14,507원", "-164원 (-1.12%)")
     assert "**가나전자** 000010, 2026년 12월 15일부터 +1.7%" in text and "2026년 12월 17일에 액면분할이나 증자" in text
     assert "“한국거래소 통계정보”, 금융위원회 주식시세정보" in text
     assert at.dataframe[0].value["종가"].tolist() == [14507, 14671, 14593, 14492, 14271]
     assert "stamp" not in text and "2번 불러" in text and [e.label for e in at.expander] == ["표로 보기"]       # 맞춰 볼 숫자가 없는 답
+    kinds = [e.type for e in at.chat_message[-1]]                                        # 답이 나오면 화면이 맨 아래로 내려간다.
+    assert kinds[kinds.index("vega_lite_chart") + 1:] == ["expander", "dataframe"]       # 그래프 밑에 글을 더하면 그래프가 가려진다 (2026-12-23)
 
     model.turns = price_turns("100010", "2026-12-18")                                    # 앞 답을 함께 보내는 다음 질문
     at = at.chat_input[0].set_value("마바상사는?").run()
@@ -285,6 +295,20 @@ def test_chat_draws_prices_that_the_model_never_sees(model, prices):
     values = {n for day in (*price_files.KRX.values(), *price_files.FSC.values()) for close, chg in day.values() for n in (close, close - chg)}
     values |= {round(v) for m in at.dataframe for v in m.value["종가"]}
     assert not [v for v in values if str(v) in seen or f"{v:,}" in seen] and "1.12" not in seen
+
+
+def test_chat_still_offers_the_price_question_after_another_answer(model, prices):
+    """첫 질문을 하면 예시가 모두 사라져, 주가를 물을 수 있는지 알기 어려웠다 (2026-12-23)."""
+    at = unlock(open_page("chat", APP_PASSWORD=PASSWORD, ANTHROPIC_API_KEY="k", FORECAST_TOKEN="t").run(), PASSWORD)
+    model.turns = rate_turns("기준금리는 2.75%입니다.", 2.75)
+    at = next(b for b in at.button if b.label == "한국은행 기준금리는 지금 몇 퍼센트야?").click().run()
+    assert "기준금리는 2.75%입니다." in words(at) and not at.metric
+    assert [b.label for b in at.button] == ["삼성전자의 최근 석 달 주가를 보여 줘", "대화 지우기"]
+    model.turns = price_turns()
+    at = at.button[0].click().run()
+    assert at.metric[0].value == "14,507원" and [b.label for b in at.button] == ["삼성전자의 최근 분기 영업이익은?", "대화 지우기"]
+    at = at.button[1].click().run()
+    assert not at.metric and len(at.button) == 4 and len(model.calls) == 4
 
 
 def test_chat_explains_prices_it_cannot_read(model, prices):
