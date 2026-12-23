@@ -7,7 +7,7 @@ import io
 import json
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from threading import Lock
 from zoneinfo import ZoneInfo
@@ -27,9 +27,11 @@ from feature_store.fundamental_features import SCALE_JUMP
 
 DATA_URL = "https://raw.githubusercontent.com/Hyeonwoo01/Quant_Finance_v3/data/pit_versions"
 FILING_URL = "https://dart.fss.or.kr/dsaf001/main.do?rcpNo="
+KST = ZoneInfo("Asia/Seoul")
 FIN_YEARS = range(2015, 2027)
 ITEMS = {"revenue": "매출", "op_income": "영업이익", "net_income": "순이익"}
 ACCOUNT_IDS = {"ifrs-full_Revenue": "revenue", "dart_OperatingIncomeLoss": "op_income", "ifrs-full_ProfitLoss": "net_income",
+               "ifrs-full_ProfitLossFromOperatingActivities": "op_income",         # 금융회사의 영업이익. 앞의 계정과 함께 쓰는 회사는 없다
                "ifrs-full_Assets": "assets"}                      # 매일 모으는 재무제표(dart_fs)의 표준 계정
 QUARTERS = {"11013": 1, "11012": 2, "11014": 3, "11011": 4}       # 보고서 종류 → 분기 (사업보고서 = 4)
 REPORT_COLUMNS = ["corp", "year", "quarter", "fs_div", "rcept_no", "assets", *(n for k in ITEMS for n in (k, f"{k}_cum"))]
@@ -127,6 +129,8 @@ def read_financials(files: dict) -> pd.DataFrame:
         out.append((corp, end.year, QUARTERS[metric.split("|")[-1]], v.get("fs_div"), rcept_no, a.get("assets", {}).get("amt"),
                     *(a.get(k, {}).get(s) for k in ITEMS for s in ("amt", "cum"))))
     df = pd.DataFrame(out, columns=REPORT_COLUMNS).astype(dict.fromkeys(REPORT_COLUMNS[5:], float))
+    for k in ITEMS:                                               # 1분기는 분기 금액이 곧 누적이다 (누적 칸을 비운 보고서가 있다)
+        df[f"{k}_cum"] = df[f"{k}_cum"].where(df["quarter"] != 1, df[k])
     return df.drop_duplicates(["corp", "year", "quarter"], keep="last")
 
 
@@ -177,28 +181,33 @@ def latest_reports(corp: str) -> pd.DataFrame:
 
 
 def merge_reports(history: pd.DataFrame, latest: pd.DataFrame, corp: str) -> pd.DataFrame:
-    """과거 자료와 매일 모으는 자료를 합친다. 같은 분기는 나중에 접수된 보고서를 쓴다. 통화를 바꾼 회사는 바꾼 뒤만 남긴다."""
-    r = pd.concat([latest, history]).sort_values("rcept_no", kind="stable").drop_duplicates(["year", "quarter"], keep="last")
+    """과거 자료와 매일 모으는 자료를 합친다. 같은 분기는 나중에 접수된 보고서를 쓴다. 통화를 바꾼 회사는 바꾼 뒤만 남긴다.
+    같은 보고서가 두 자료에 모두 있으면 매일 모으는 쪽을 쓴다 (금융회사의 영업이익은 그쪽에만 있다)."""
+    r = pd.concat([history, latest]).sort_values("rcept_no", kind="stable").drop_duplicates(["year", "quarter"], keep="last")
     since = pd.Period(CURRENCY_SINCE.get(corp, "1900Q1"))
     return r[(r["year"] * 4 + r["quarter"]) >= since.year * 4 + since.quarter]
 
 
+def whole_year(reports: pd.DataFrame) -> pd.Series:
+    """금액이 사업연도 전체 값인 사업보고서인가. 분기·반기보고서에는 누적 금액이 함께 있고 사업보고서에는 없다."""
+    return reports[[f"{k}_cum" for k in ITEMS]].isna().all(axis=1)
+
+
 def quarterly(reports: pd.DataFrame) -> pd.DataFrame:
-    """회사 하나의 분기 실적 (색인: 분기). 분기·반기 보고서의 금액은 석 달 값이고, 4분기 = 사업보고서 − 3분기 누적이다.
-    두 보고서의 연결·별도가 다르거나 자산이 20배 넘게 다르면 4분기를 비운다 (모델의 실적 신호, change_features와 같은 규칙)."""
-    r = reports.set_index(["year", "quarter"]).sort_index()
-    year, q = (r.index.get_level_values(i).to_numpy() for i in (0, 1))
-    before = r.reindex(pd.MultiIndex.from_arrays([year, q - 1]))
+    """회사 하나의 분기 실적 (색인: 분기). 분기·반기 보고서의 금액은 석 달 값이고, 사업보고서의 마지막 분기 = 사업연도 금액 − 앞 분기까지의
+    누적이다 (12월 결산이면 4분기). 두 보고서의 연결·별도가 다르거나 자산이 20배 넘게 다르거나 앞 분기의 누적이 없으면 비운다.
+    모델의 실적 신호(change_features), AI가 읽는 값(assistant/tools._last_quarters)과 같은 규칙이다."""
+    r = reports.set_index(pd.PeriodIndex.from_fields(year=reports["year"], quarter=reports["quarter"], freq="Q")).sort_index()
+    before = r.reindex(r.index - 1)
     scale = r["assets"].where(r["assets"] > 0).to_numpy() / before["assets"].where(before["assets"] > 0).to_numpy()
     same = (r["fs_div"].to_numpy() == before["fs_div"].to_numpy()) & (scale < SCALE_JUMP) & (scale > 1 / SCALE_JUMP)
-    out = {k: np.where(q == 4, np.where(same, r[k] - before[f"{k}_cum"].to_numpy(), np.nan), r[k]) for k in ITEMS}
-    index = pd.PeriodIndex.from_fields(year=year, quarter=q, freq="Q")
-    return pd.DataFrame({**out, "fs_div": r["fs_div"].to_numpy(), "rcept_no": r["rcept_no"].to_numpy()}, index=index)
+    out = {k: np.where(whole_year(r), np.where(same, r[k] - before[f"{k}_cum"].to_numpy(), np.nan), r[k]) for k in ITEMS}
+    return pd.DataFrame({**out, "fs_div": r["fs_div"].to_numpy(), "rcept_no": r["rcept_no"].to_numpy()}, index=r.index)
 
 
 def annual(reports: pd.DataFrame) -> pd.DataFrame:
     """회사 하나의 연간 실적 (색인: 사업연도). 사업보고서에 적힌 금액이다."""
-    r = reports[reports["quarter"] == 4].sort_values("year")
+    r = reports[(reports["quarter"] == 4) & whole_year(reports)].sort_values("year")
     return r.set_index(pd.PeriodIndex(r["year"].astype(str), freq="Y"))[[*ITEMS, "fs_div", "rcept_no"]]
 
 
@@ -207,22 +216,38 @@ def with_gaps(table: pd.DataFrame) -> pd.DataFrame:
     return table.reindex(pd.period_range(table.index[0], table.index[-1], freq=table.index.freq)) if len(table) else table
 
 
+def by_period(reports: pd.DataFrame, unit: str) -> pd.DataFrame:
+    """그래프와 표에 쓸 실적. unit은 '분기' 또는 '연간'."""
+    return with_gaps(annual(reports) if unit == "연간" else quarterly(reports))
+
+
+def late_quarter(reports: pd.DataFrame, today: date = None):
+    """낼 때가 지났는데 아직 모으지 못한 분기 가운데 가장 최근 것. 없으면 None. 보고서는 분기가 끝나고 45일, 사업보고서는 90일 안에 낸다."""
+    today = today or datetime.now(KST).date()
+    now = pd.Period(today, freq="Q")
+    due = next(q for q in (now - 1, now - 2) if today > q.end_time.date() + timedelta(days=90 if q.quarter == 4 else 45))
+    return due if (reports["year"] * 4 + reports["quarter"]).max() < due.year * 4 + due.quarter else None
+
+
 # ---------- 한꺼번에 ----------
 
 def months(first: str, last: str) -> list:
     return [str(m) for m in pd.period_range(first, last, freq="M")]
 
 
-def load_history() -> tuple:
-    """바뀌지 않는 과거 자료: (재무, 과거 사건 공시)."""
-    fin = download([f"{SERIES_FIN_HIST}/{y}-01.parquet" for y in FIN_YEARS])
-    events = download([f"{SERIES_EVENTS}/{m}.parquet" for m in months(FIRST, LAST)])
-    return read_financials(fin), read_events(events)
+def load_financials() -> pd.DataFrame:
+    """모든 회사의 과거 정기보고서 (한 번 모은 자료)."""
+    return read_financials(download([f"{SERIES_FIN_HIST}/{y}-01.parquet" for y in FIN_YEARS]))
+
+
+def load_events() -> pd.DataFrame:
+    """과거 사건 공시 (한 번 모은 자료)."""
+    return read_events(download([f"{SERIES_EVENTS}/{m}.parquet" for m in months(FIRST, LAST)]))
 
 
 def load_recent(now: datetime = None) -> tuple:
     """매일 늘어나는 자료: (회사 목록, 최근 공시)."""
-    this_month = f"{now or datetime.now(ZoneInfo('Asia/Seoul')):%Y-%m}"
+    this_month = f"{now or datetime.now(KST):%Y-%m}"
     daily = [f"{SERIES_FILINGS}/{m}.jsonl" for m in months(LAST, this_month)[1:]]
     companies = download([f"{SERIES_CORP_MASTER}/all.jsonl"])
     return read_companies(companies), read_filings(download(daily, optional=daily[-1:]))

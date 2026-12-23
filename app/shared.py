@@ -10,9 +10,14 @@ from assistant.tools import PitTools
 from collectors.base_client import CollectorError
 
 
-@st.cache_resource(ttl="1d", show_spinner="재무와 공시를 내려받는 중입니다. 처음에는 10초쯤 걸립니다.")
-def _history() -> tuple:
-    return public_data.load_history()
+@st.cache_resource(ttl="1d", show_spinner="회사 실적을 내려받는 중입니다. 처음에는 10초쯤 걸립니다.")
+def _financials():
+    return public_data.load_financials()
+
+
+@st.cache_resource(ttl="1d", show_spinner="지난 공시를 내려받는 중입니다.")
+def _events():
+    return public_data.load_events()
 
 
 @st.cache_resource(ttl="2h", show_spinner="최근 공시를 내려받는 중입니다.")
@@ -37,6 +42,13 @@ def assistant_tools() -> PitTools:
     return PitTools(folder, fetch=fetch)
 
 
+@st.cache_resource(ttl="2h", max_entries=300, show_spinner=False)
+def _company(corp: str) -> tuple:
+    """고유번호 → (이름, 종목코드)"""
+    found = assistant_tools().find_company(corp)["matches"]
+    return (found[0]["corp_name"], found[0]["stock_code"]) if found else ("이 회사", "")
+
+
 @st.cache_resource(max_entries=1, show_spinner=False)
 def _price_files(token: str) -> PriceFiles:
     return PriceFiles(token)
@@ -50,9 +62,14 @@ def _load(loader, *args):
         st.stop()
 
 
-def history() -> tuple:
-    """(재무, 과거 사건 공시)"""
-    return _load(_history)
+def financials():
+    """모든 회사의 과거 정기보고서"""
+    return _load(_financials)
+
+
+def events():
+    """과거 사건 공시"""
+    return _load(_events)
 
 
 def recent() -> tuple:
@@ -60,10 +77,22 @@ def recent() -> tuple:
     return _load(_recent)
 
 
+def _reports(corp: str):
+    past = _financials()
+    return public_data.merge_reports(past[past["corp"] == corp], _latest_reports(corp), corp)
+
+
 def reports(corp: str):
     """한 회사의 정기보고서 표. 과거 자료에 매일 모으는 최신 보고서를 합친다."""
-    past = history()[0]
-    return public_data.merge_reports(past[past["corp"] == corp], _load(_latest_reports, corp), corp)
+    return _load(_reports, corp)
+
+
+def reports_to_draw(corp: str):
+    """AI의 답 아래에 그릴 (회사 이름, 종목코드, 정기보고서 표). 내려받지 못하면 None. 그래프 하나 때문에 대화까지 멈추지 않게 한다."""
+    try:
+        return *_company(corp), _reports(corp)
+    except CollectorError:
+        return None
 
 
 # ---------- 비밀번호로 여는 화면 ----------

@@ -14,6 +14,8 @@ from dataclasses import asdict, dataclass, field
 from decimal import Decimal, InvalidOperation
 from typing import Any, Optional
 
+from assistant.tools import standard_accounts
+
 VERIFIED, WARNING, ABSTAINED = "VERIFIED", "WARNING", "ABSTAINED"
 
 # 표시 단위 → (기준 단위, 배수). 기준 단위가 같아야 비교한다
@@ -52,6 +54,9 @@ class ClaimCheck:
     source_url: Optional[str] = None
     attribution: Optional[str] = None
     available_at_utc: Optional[str] = None
+    corp_code: Optional[str] = None         # 재무제표에서 찾은 근거면 어느 회사의 어느 계정인지
+    account_id: Optional[str] = None
+    derivation: Optional[str] = None        # 보고서에 적힌 값이 아니라 계산한 값이면 계산 방법
 
 
 @dataclass
@@ -131,14 +136,15 @@ def _name(v) -> str:
 
 def _meaning_problems(claim: dict, row: dict) -> list:
     p = []
-    for key, label in (("period_end", "기간"), ("basis", "당기/누적 구분"), ("consolidation", "연결/별도")):
+    for key, label in (("period_end", "기간"), ("basis", "당기/누적/사업연도 구분"), ("consolidation", "연결/별도")):
         c = claim.get(key)
         if c and row.get(key) and str(c) != str(row[key]):
             p.append(f"{label} 불일치: 주장 {c} / 근거 {row[key]}")
     metric = _name(claim.get("metric"))
     if metric:
         names = [_name(row.get(k)) for k in ("account_name", "account_id", "label", "report_nm")]
-        if not any(metric in n or (n and n in metric) for n in names):
+        same_account = row.get("account_id") in standard_accounts(claim.get("metric"))          # '매출'이라고 쓰고 '영업수익' 행을 댄 경우
+        if not same_account and not any(metric in n or (n and n in metric) for n in names):
             p.append(f"지표 불일치 가능: 주장 '{claim.get('metric')}' / 근거 {[n for n in names if n]}")
     return p
 
@@ -183,7 +189,8 @@ def verify_answer(submission: dict, index: EvidenceIndex) -> Verification:
         ev = index.items[eid]
         problems = [x for x in [_value_problem(c, ev.row)] if x] + _meaning_problems(c, ev.row)
         checks.append(ClaimCheck(c.get("text", ""), eid, WARNING if problems else VERIFIED, problems,
-                                 ev.row.get("source_url"), ev.row.get("attribution"), ev.row.get("available_at_utc")))
+                                 ev.row.get("source_url"), ev.row.get("attribution"), ev.row.get("available_at_utc"),
+                                 ev.row.get("corp_code"), ev.row.get("account_id"), ev.row.get("derivation")))
     claimed = set()
     for c in claims:
         for s in _numbers_in(f"{c.get('text', '')} {c.get('value', '')}"):
@@ -218,7 +225,8 @@ def render(submission: dict, v: Verification) -> str:
         for c in v.claims:
             eid = cell(c.get("evidence_id") or "—")
             src = f"[{eid}]({c['source_url']})" if c.get("source_url") else eid
-            note = f" ({'; '.join(c['problems'])})" if c["problems"] else ""
+            notes = [*filter(None, [c.get("derivation")]), *c["problems"]]
+            note = f" ({'; '.join(notes)})" if notes else ""
             lines.append(f"| {cell(c['text'] + note)} | {mark[c['status']]} {c['status']} | {src} |")
     attributions = sorted({c["attribution"] for c in v.claims if c.get("attribution")})
     if attributions:

@@ -16,9 +16,11 @@ from app.private_prices import PriceFiles
 from assistant import agent
 from assistant.llm_backends import CLAUDE_MODEL, ClaudeBackend
 from assistant.tools import PitTools
+from core.source_registry import default_registry
+from storage.pit_store import PITFileStore
 from tests.fixtures import pit_fixture, price_files
-from tests.fixtures.app_files import GANA, FakeClient, build
-from tests.unit.test_assistant import ScriptedLLM, claim, results_of, tool_use
+from tests.fixtures.app_files import DARA, GANA, FakeClient, build, statement
+from tests.unit.test_assistant import ScriptedLLM, abstain, claim, results_of, tool_use
 
 APP = Path(__file__).resolve().parents[2] / "app"
 PASSWORD = "시험용 비밀번호"
@@ -90,6 +92,7 @@ def test_company_page_shows_latest_quarter_and_filings():
     at.query_params["code"] = "000010"
     text = words(at.run())
     assert "**매출** 2026년 3분기 125억 원, 1년 전보다 +4%" in text and "**순이익** 2026년 3분기 9억 원" in text
+    assert "2026년 6월에 모은 것이라 최근 분기가 빠진 회사가 많습니다" in text and len(at.get("vega_lite_chart")) == 2
     table, filings = (d.value for d in at.dataframe)
     assert table["기간"].tolist()[:2] == ["2026년 3분기", "2026년 2분기"] and table["기준"].iloc[0] == "연결"
     assert filings["종류"].tolist() == ["유상증자", "자사주 매입"]                       # 최근 공시와 2015년부터의 공시를 합친다
@@ -102,6 +105,15 @@ def test_company_page_shows_latest_quarter_and_filings():
 
     at = at.selectbox[0].set_value("000020").run()                                 # 재무가 없는 회사
     assert "보여 줄 수 있는 정기보고서가 없습니다" in words(at) and at.query_params["code"] == "000020"
+
+
+def test_company_page_says_which_report_is_missing():
+    """매일 모으지 않는 코스닥 회사는 최근 분기가 없다. 그래프가 예전 분기에서 끝나는 까닭을 적는다."""
+    public_data.BaseClient().files.pop(f"dart_fs/{GANA}.jsonl")
+    at = open_page("company")
+    at.query_params["code"] = "000010"
+    text = words(at.run())
+    assert "분기 보고서는 아직 모으지 못했습니다" in text and "**매출** 2026년 2분기 115억 원" in text
 
 
 def test_company_page_keeps_foreign_currency_and_other_fiscal_years_apart(monkeypatch):
@@ -251,9 +263,111 @@ def test_chat_explains_what_went_wrong(model):
     model.turns = [refuse]
     at = chat_page().chat_input[0].set_value("기준금리는?").run()
     assert "API 키가 맞지 않습니다" in words(at) and "ANTHROPIC_API_KEY" in words(at)
+    assert "stAppScrollToBottomContainer" in words(at)                               # 위로 올려 읽다가 물어도 새 답이 있는 아래로 내려간다
     model.turns = [lambda m: [NS(type="text", text="3%입니다.")]] * 2                  # 근거를 내지 않고 끝낸 답은 보여 주지 않는다
     at = chat_page().chat_input[0].set_value("기준금리는?").run()
     assert "답을 만들지 못했습니다" in words(at) and "3%입니다" not in words(at)
+
+
+# ---------- 답 아래의 분기별 실적 ----------
+
+@pytest.fixture
+def filings(model, tmp_path, monkeypatch):
+    """AI와 화면이 같은 회사(가나전자)의 자료를 보게 한다."""
+    monkeypatch.setattr(shared, "assistant_tools", lambda: PitTools(tmp_path / "public"))
+    return model
+
+
+def look(query, *corps):
+    return lambda m: [tool_use(c, "get_financials", corp_code=c, account_query=query) for c in corps or (GANA,)]
+
+
+def cite(m):
+    """찾은 회사마다 이번 분기 금액 하나를 근거로 대고 답한다."""
+    rows = [next(r for r in found if r["basis"] == "당기") for x in results_of(m).values() if (found := json.loads(x["content"])["rows"])]
+    return [tool_use("s", "submit_answer", status="ANSWERED", answer="아래 그래프에서 지난 분기도 볼 수 있습니다.", abstain_reason=None,
+                     counter_evidence=None, claims=[claim("이번 분기 금액", r["evidence_id"], r["value"], "원") for r in rows])]
+
+
+def test_chat_draws_the_cited_account_by_quarter(filings):
+    filings.turns = [look("영업이익"), cite]
+    at = chat_page().chat_input[0].set_value("가나전자 영업이익은?").run()
+    text = words(at)
+    assert "**가나전자** 000010, 연결 기준 분기별 실적" in text and "**영업이익** 2026년 3분기 13억 원, 1년 전보다 +8%" in text
+    kinds = [e.type for e in at.chat_message[-1]]                                        # 그래프가 화면 밖으로 밀리지 않게 아래에는 표만 둔다
+    assert kinds.count("vega_lite_chart") == 1 and kinds[kinds.index("vega_lite_chart") + 1:] == ["expander", "dataframe", "caption"]
+    assert at.dataframe[0].value["영업이익"].tolist()[0] == "13억 원" and len(at.dataframe[0].value) == 7
+    assert "화면 안내:" in filings.calls[0]["system"] and "<script>" not in text            # 맨 아래로 내리는 것은 물을 때 한 번뿐이다
+
+    at = at.segmented_control[0].set_value("revenue").run()                              # 항목을 바꿔도 AI를 다시 부르지 않는다
+    assert "**매출** 2026년 3분기 125억 원, 1년 전보다 +4%" in words(at) and len(filings.calls) == 2
+
+
+def test_chat_draws_companies_the_model_cannot_read(filings, tmp_path):
+    """코스닥 회사는 AI가 읽을 재무제표가 없지만 화면에는 과거 실적이 있다."""
+    file = f"dart_fs/{GANA}.jsonl"
+    (tmp_path / "public/pit_versions" / file).unlink()
+    public_data.BaseClient().files.pop(file)
+    filings.turns = [look("매출액", GANA, DARA), abstain]
+    at = chat_page().chat_input[0].set_value("가나전자와 다라정밀 매출 추이는?").run()
+    text = words(at)
+    assert "**매출** 2026년 2분기 115억 원, 1년 전보다 +5%" in text and "분기 보고서는 아직 모으지 못했습니다" in text
+    assert "다라정밀의 분기별 실적을 알 수 없어" in text and len(at.get("vega_lite_chart")) == 1
+    filings.turns = [look(None), abstain]                                                # 계정을 정하지 않고 찾았으면 영업이익부터 보인다
+    at = at.chat_input[0].set_value("가나전자 실적은?").run()
+    assert "**영업이익** 2026년 2분기" in words(at) and len(at.get("vega_lite_chart")) == 2
+
+
+@pytest.mark.parametrize("turns, drawn", [
+    ([look("영업이익"), abstain], "**영업이익** 2026년 3분기"),                                # 답은 보류했지만 찾아본 실적은 보여 준다
+    ([look("영업이익", DARA, GANA), cite], "다라정밀의 분기별 실적을 알 수 없어"),                  # 한 회사만 읽었어도 두 회사를 모두 그린다
+    ([look(None), abstain], None),                                                       # 무엇을 찾았는지 알 수 없다
+    ([look("자산총계"), cite], None)])                                                       # 분기별로 그리지 않는 계정
+def test_chat_draws_only_results_that_were_asked_for(filings, turns, drawn):
+    filings.turns = turns
+    at = chat_page().chat_input[0].set_value("가나전자는?").run()
+    assert (drawn in words(at)) if drawn else not at.segmented_control
+
+
+def test_chat_and_chart_agree_on_the_last_quarter_of_the_year(filings, tmp_path):
+    """사업보고서에는 한 해 금액만 있다. AI가 한 해 금액을 4분기라고 답하거나 그래프와 다른 4분기를 말하지 않게 한다."""
+    file = f"dart_fs/{GANA}.jsonl"
+    PITFileStore(tmp_path / "public", default_registry()).append(statement(GANA, "20261117000001", date(2026, 12, 31), [
+        ("CFS", "IS", "ifrs-full_Revenue", "매출액", 480, None), ("CFS", "BS", "ifrs-full_Assets", "자산총계", 1000, None)]))
+    public_data.BaseClient().files[file] = (tmp_path / "public/pit_versions" / file).read_bytes()
+    filings.turns = [look("매출"), cite]
+    at = chat_page().chat_input[0].set_value("가나전자 매출은?").run()
+    text, turn = words(at), at.session_state["chat"][0]
+    assert turn["submission"]["claims"][0]["value"] == 135 * 10**8 and turn["status"] == "VERIFIED"
+    assert "**매출** 2026년 4분기 135억 원, 1년 전보다 +4%" in text                             # 480 - 345
+    assert "사업보고서의 사업연도 금액에서 2026-09-30까지의 누적을 뺀 값" in text
+
+
+def test_chat_still_shows_answers_from_before_a_deployment(filings):
+    """새 코드를 배포해도 열려 있던 대화는 남는다. 그 안의 답에는 새로 더한 칸이 없다."""
+    filings.turns = [look("영업이익"), cite]
+    at = chat_page().chat_input[0].set_value("가나전자 영업이익은?").run()
+    for new in ("corp_code", "account_id", "derivation"):
+        del at.session_state["chat"][0]["verification"]["claims"][0][new]
+    assert "**영업이익** 2026년 3분기 13억 원" in words(at.run()) and not at.exception
+
+
+def test_chat_goes_on_when_the_quarters_cannot_be_downloaded(filings):
+    public_data.BaseClient().files.pop("dart_fin_hist/2025-01.parquet")
+    filings.turns = [look("영업이익"), cite]
+    at = chat_page().chat_input[0].set_value("가나전자 영업이익은?").run()
+    text = words(at)
+    assert "분기별 실적을 내려받지 못했습니다" in text and "stamp" in text and len(at.chat_input) == 1
+
+
+def test_chat_draws_years_for_companies_with_other_fiscal_years(filings, monkeypatch):
+    monkeypatch.setattr(public_data, "OTHER_FISCAL_YEAR", frozenset({GANA}))
+    monkeypatch.setitem(public_data.FOREIGN_CURRENCY, GANA, "USD")
+    filings.turns = [look("매출"), cite]
+    at = chat_page().chat_input[0].set_value("가나전자 매출은?").run()
+    text = words(at)
+    assert "연결 기준 연간 실적" in text and "사업연도별로 보여 줍니다" in text
+    assert "**매출** 2025년 460억 달러. 다른 기간의 값은 모아 둔 자료에 없습니다." in text and not at.get("vega_lite_chart")
 
 
 # ---------- 화면에만 띄우는 주가 ----------

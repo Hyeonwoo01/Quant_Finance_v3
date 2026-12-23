@@ -8,6 +8,7 @@ import pytest
 
 from app import live_forecasts
 from app import public_data as P
+from app.company_results import chart
 from app.formatting import change, money, pairs_right, plain_markdown
 from collectors.base_client import RequestFailed
 from core.data_contracts import PermissionDenied
@@ -15,9 +16,9 @@ from evaluation.forecast_audit import ForecastLedger, ForecastRecord
 from feature_store.change_features import earnings_at, prepare_reports
 from feature_store.fundamental_features import load_fin_hist
 from orchestration.live_forecast import MODELS
-from storage.pit_store import write_parquet
+from storage.pit_store import record_to_json, write_parquet
 from storage.visibility import PRIVATE_MARKER
-from tests.fixtures.app_files import DARA, GANA, FakeClient, build, report
+from tests.fixtures.app_files import DARA, GANA, FakeClient, build, report, statement
 
 ROOT = Path(__file__).resolve().parents[2]
 EOK = 10**8
@@ -72,7 +73,7 @@ def test_results_on_screen_are_the_recorded_ones():
 # ---------- 재무·공시 ----------
 
 def test_past_and_daily_files_make_one_quarterly_table(files):
-    fin, events = P.load_history()
+    fin, events = P.load_financials(), P.load_events()
     companies, filings = P.load_recent(datetime(2026, 11, 20))
     assert companies[["name", "code"]].values.tolist() == [["가나전자", "000010"], ["다라정밀", "000020"]]     # 비상장은 뺀다
     merged = P.merge_reports(fin[fin["corp"] == GANA], P.latest_reports(GANA), GANA)
@@ -102,6 +103,8 @@ def test_fourth_quarter_is_left_blank_when_reports_do_not_match():
     assert pd.isna(alone["revenue"].iloc[0])
     gaps = P.with_gaps(P.quarterly(reports((2025, 1, "CFS", "1", 1000, 100, 100), (2025, 3, "CFS", "2", 1000, 120, 330))))
     assert len(gaps) == 3 and pd.isna(gaps["revenue"].iloc[1])      # 빠진 2분기를 붙여 그리지 않는다
+    drawn = chart(gaps, "revenue", str, "KRW").to_dict()
+    assert drawn["mark"]["invalid"] == "show" and len(next(iter(drawn["datasets"].values()))) == 3      # 기본값이면 2분기 자리가 사라진다
 
 
 def test_quarters_agree_with_the_models_earnings_signal(tmp_path):
@@ -119,6 +122,48 @@ def test_quarters_agree_with_the_models_earnings_signal(tmp_path):
     day = pd.Timestamp("2026-04-01")
     signal = earnings_at(prepare_reports(fin, first), day, pd.Timestamp("2027-01-01", tz="UTC")).iloc[0]
     assert signal["oi_change"] * 1000 * EOK == pytest.approx(q["2025Q4"] - q["2024Q4"]) == pytest.approx(3 * EOK)
+
+
+def daily_reports(rcept_no, end, rows) -> pd.DataFrame:
+    """매일 모으는 재무제표 하나를 저장 형식으로 적었다가 화면 코드로 읽은 표."""
+    records = statement(GANA, rcept_no, end, rows)
+    return P.read_latest({"a": "\n".join(json.dumps(record_to_json(r)) for r in records).encode()})
+
+
+def test_financial_companies_operating_income_is_found_in_the_daily_report():
+    """금융회사는 영업이익의 계정 ID가 다르고, 과거 자료에는 영업이익이 아예 없다."""
+    daily = daily_reports("1", date(2026, 9, 30), [("CFS", "IS", "ifrs-full_ProfitLossFromOperatingActivities", "영업이익", 20, 60),
+                                                   ("CFS", "IS", "ifrs-full_ProfitLoss", "분기순이익", 15, 45)])
+    past = reports((2026, 3, "CFS", "1", 1000, None, None)).assign(net_income=15 * EOK, net_income_cum=45 * EOK)
+    q = P.quarterly(P.merge_reports(past, daily, GANA)).iloc[-1]                              # 같은 보고서가 두 자료에 모두 있다
+    assert q["op_income"] == 20 * EOK and q["net_income"] == 15 * EOK
+
+
+def test_whole_year_amounts_never_become_a_quarter():
+    """9월에 결산하는 회사의 9월 보고서는 사업보고서라 한 해 금액이다. 3분기로 그리면 네 배쯤 큰 막대가 된다."""
+    september = daily_reports("2", date(2026, 9, 30), [("CFS", "IS", "ifrs-full_Revenue", "매출액", 480, None)])
+    assert P.quarterly(september)["revenue"].isna().all() and P.annual(september).empty
+    for quarter, before in ((3, (2026, 2)), (1, (2025, 4))):                                 # 9월, 3월 결산: 앞 분기까지의 누적이 있으면 뺀다
+        r = reports((*before, "CFS", "1", 1000, 90, 300), (2026, quarter, "CFS", "2", 1000, 480, None))
+        assert P.quarterly(r)["revenue"].tolist() == [90, 180]
+    december = daily_reports("3", date(2026, 12, 31), [("CFS", "IS", "ifrs-full_Revenue", "매출액", 480, None)])
+    assert P.annual(december)["revenue"].tolist() == [480 * EOK]
+
+
+def test_first_quarter_counts_even_when_the_cumulative_column_is_blank(tmp_path):
+    """강원랜드의 2016년 1분기 보고서처럼 1분기 금액만 적고 누적 칸은 비운 보고서가 있다."""
+    path = tmp_path / "2025-01.parquet"
+    write_parquet(path, report(GANA, 2025, "11013", 100))
+    assert P.quarterly(P.read_financials({"a": path.read_bytes()}))["revenue"].tolist() == [100 * EOK]
+
+
+def test_late_quarter_names_a_report_that_should_already_be_here():
+    june = reports((2026, 1, "CFS", "1", 1000, 1, 1), (2026, 2, "CFS", "2", 1000, 1, 2))
+    september, year = reports((2026, 3, "CFS", "3", 1000, 1, 3)), reports((2026, 4, "CFS", "4", 1000, 4, None))
+    assert P.late_quarter(june, date(2026, 11, 14)) is None                    # 3분기 보고서를 내는 마지막 날
+    assert str(P.late_quarter(june, date(2026, 11, 15))) == "2026Q3" and P.late_quarter(september, date(2026, 12, 23)) is None
+    assert P.late_quarter(september, date(2027, 3, 31)) is None                # 사업보고서는 90일
+    assert str(P.late_quarter(september, date(2027, 4, 1))) == "2026Q4" and P.late_quarter(year, date(2027, 5, 15)) is None
 
 
 def test_later_report_wins_and_currency_changes_cut_the_past():
