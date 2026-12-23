@@ -10,7 +10,7 @@ on:
       mode:
         description: "experiment = 실험(기록에 남음), coverage = 재무 커버리지 생존/상장폐지 점검, select = 가이드 8-5 규칙으로 Vault 후보 선택(실험 기록만 읽음), vault = 확정된 사전 등록대로 Vault 평가 한 번(두 번째부터 거부), links = 상장폐지 회사 고유번호→과거 종목코드 연결표(비공개), neutral = 고정된 H1·H2에서 소형주·저변동성 효과를 뺀 예측력 진단(새 시행 아님), change-check = 실적 변화·주식 수 변화·희석/환원 공시 신호 점검(수익률을 쓰지 않음), change = 그 신호를 쓰는 새 모델의 시험(가이드 8-5 계획대로 단계마다 한 번)"
         type: choice
-        options: [experiment, coverage, select, vault, links, neutral, change-check, change]
+        options: [experiment, coverage, select, vault, links, neutral, change-check, change, site-prices]
         default: experiment
       target:
         description: "예측 타깃 (evaluation/targets.py)"
@@ -99,6 +99,14 @@ jobs:
           python-version: "3.13"
           cache: pip
       - run: pip install -r requirements.txt
+      - name: 화면이 실제 시세를 읽고 그리는지 확인 (임시, 값은 출력하지 않음)
+        if: inputs.mode == 'site-prices'
+        env:
+          TOKEN: ${{ secrets.PRIVATE_DATA_TOKEN }}
+        run: |
+          pip install -q -r app/requirements.txt
+          python -W ignore -m app.check_real_prices 2>&1 | grep -v ScriptRunContext
+          exit "${PIPESTATUS[0]}"
       - name: 재무 커버리지 (생존/상장폐지)
         if: inputs.mode == 'coverage'
         run: python -m evaluation.coverage_report --data-dir private_data --public-dir public_data
