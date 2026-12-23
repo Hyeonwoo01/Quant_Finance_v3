@@ -147,17 +147,17 @@ class OpenAIBackend:
         messages.append({"role": "user", "content": text})
 
 
-def make_backend(provider: str, *, model: Optional[str], system: str, client=None):
-    """공급자 이름 → 어댑터. 인증키는 각 SDK가 환경변수(ANTHROPIC_API_KEY · OPENAI_API_KEY)에서 읽는다."""
+def make_backend(provider: str, *, model: Optional[str], system: str, client=None, api_key: Optional[str] = None):
+    """공급자 이름 → 어댑터. api_key를 비우면 각 SDK가 환경변수(ANTHROPIC_API_KEY · OPENAI_API_KEY)에서 읽는다."""
     if provider == "anthropic":
         if client is None:
             from anthropic import AsyncAnthropic
-            client = AsyncAnthropic()
+            client = AsyncAnthropic(api_key=api_key)
         return ClaudeBackend(client, model or CLAUDE_MODEL, system=system)
     if provider == "openai":
         if client is None:
             from openai import AsyncOpenAI
-            client = AsyncOpenAI()
+            client = AsyncOpenAI(api_key=api_key)
         return OpenAIBackend(client, model or OPENAI_MODEL, system=system)
     raise ValueError(f"알 수 없는 공급자 {provider!r} (anthropic 또는 openai)")
 

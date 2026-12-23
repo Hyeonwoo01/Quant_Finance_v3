@@ -1,0 +1,5 @@
+# 화면(app/)용. Streamlit Community Cloud는 화면 파일과 같은 폴더의 이 파일을 먼저 읽는다. 테스트를 통과한 버전으로 고정.
+-r ../requirements.txt
+-r ../requirements-assistant.txt
+streamlit==1.69.0
+altair==6.4.0

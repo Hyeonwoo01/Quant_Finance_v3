@@ -2,6 +2,7 @@
 .env
 *.env
 !.env.example
+.streamlit/secrets.toml
 
 # 가상환경·캐시
 .venv/

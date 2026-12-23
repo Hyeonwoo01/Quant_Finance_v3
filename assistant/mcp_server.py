@@ -8,7 +8,7 @@ Claude Desktop·Claude Code 같은 MCP 클라이언트나 assistant/agent.py가 
 - 모든 도구에 as_of(시간대 있는 ISO 시각)가 있고, 그 시각에 알 수 있었던 값만 돌려준다.
 """
 import os
-from typing import Annotated, Optional
+from typing import Annotated, Optional, Union
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError as McpToolError
@@ -35,8 +35,9 @@ def _call(fn, *args):
         raise McpToolError(str(e)) from e
 
 
-def build_server(data_dir: str) -> MCPServer:
-    tools = PitTools(data_dir)
+def build_server(source: Union[str, PitTools]) -> MCPServer:
+    """source: 데이터 디렉터리, 또는 이미 만든 PitTools (화면이 같은 프로세스에서 쓸 때)."""
+    tools = source if isinstance(source, PitTools) else PitTools(source)
     mcp = MCPServer("quant-pit-data", instructions=INSTRUCTIONS)
 
     @mcp.tool(annotations=READ_ONLY)

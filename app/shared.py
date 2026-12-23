@@ -1,0 +1,109 @@
+"""여러 화면이 함께 쓰는 자료와 비밀번호. 내려받은 표는 서버에 한 벌만 두고 모든 방문자가 같이 읽는다 (고치지 않는다)."""
+import hmac
+import time
+
+import streamlit as st
+
+from app import live_forecasts, public_data
+from assistant.tools import PitTools
+from collectors.base_client import CollectorError
+
+
+@st.cache_resource(ttl="1d", show_spinner="재무와 공시를 내려받는 중입니다. 처음에는 10초쯤 걸립니다.")
+def _history() -> tuple:
+    return public_data.load_history()
+
+
+@st.cache_resource(ttl="2h", show_spinner="최근 공시를 내려받는 중입니다.")
+def _recent() -> tuple:
+    return public_data.load_recent()
+
+
+@st.cache_resource(ttl="2h", max_entries=300, show_spinner="최근 재무제표를 내려받는 중입니다.")
+def _latest_reports(corp: str):
+    return public_data.latest_reports(corp)
+
+
+@st.cache_resource(ttl="1h", show_spinner="예측 기록을 읽는 중입니다.")
+def _forecast(token: str):
+    return live_forecasts.load(token)
+
+
+@st.cache_resource(ttl="2h", show_spinner=False)
+def assistant_tools() -> PitTools:
+    """AI가 부르는 조회 도구. 자료 파일은 물어볼 때 내려받는다."""
+    folder, fetch = public_data.assistant_files()
+    return PitTools(folder, fetch=fetch)
+
+
+def _load(loader, *args):
+    try:
+        return loader(*args)
+    except CollectorError:                     # 실패는 캐시에 남지 않으므로 새로고침하면 다시 받는다
+        st.error("자료를 내려받지 못했습니다. 잠시 뒤 새로고침해 주세요.")
+        st.stop()
+
+
+def history() -> tuple:
+    """(재무, 과거 사건 공시)"""
+    return _load(_history)
+
+
+def recent() -> tuple:
+    """(회사 목록, 최근 공시)"""
+    return _load(_recent)
+
+
+def reports(corp: str):
+    """한 회사의 정기보고서 표. 과거 자료에 매일 모으는 최신 보고서를 합친다."""
+    past = history()[0]
+    return public_data.merge_reports(past[past["corp"] == corp], _load(_latest_reports, corp), corp)
+
+
+# ---------- 비밀번호로 여는 화면 ----------
+
+def secret(name: str):
+    """Streamlit Secrets에 넣은 값. 없으면 None."""
+    try:
+        return st.secrets.get(name)
+    except FileNotFoundError:                  # secrets.toml 없이 띄운 화면
+        return None
+
+
+def unlocked() -> bool:
+    return bool(secret("APP_PASSWORD")) and st.session_state.get("unlocked", False)
+
+
+def require_password(reason: str) -> None:
+    """비밀번호를 맞힐 때까지 아래 내용을 보이지 않는다. 한 번 맞히면 이 방문 동안 다른 화면도 열린다."""
+    if unlocked():
+        return
+    st.write(reason)
+    with st.form("unlock", border=False):
+        typed = st.text_input("비밀번호", type="password")
+        if st.form_submit_button("열기", type="primary"):
+            if hmac.compare_digest(typed.encode(), secret("APP_PASSWORD").encode()):
+                st.session_state["unlocked"] = True
+                st.rerun()
+            time.sleep(1)                      # 비밀번호를 빠르게 여러 번 넣어 보지 못하게
+            st.error("비밀번호가 맞지 않습니다.")
+    st.stop()
+
+
+def connected(*names: str) -> bool:
+    """이 화면에 필요한 값이 Secrets에 모두 있는가. 없으면 무엇을 넣어야 하는지 알려 준다."""
+    if all(secret(n) for n in ("APP_PASSWORD", *names)):
+        return True
+    st.info(f"아직 연결하지 않은 화면입니다. Streamlit 설정의 Secrets에 {', '.join(('APP_PASSWORD', *names))}를 넣으면 열립니다.")
+    return False
+
+
+def forecast():
+    """가장 최근 예측. 토큰과 비밀번호를 모두 넣은 화면에서만 읽고, 아니면 None."""
+    token = secret("FORECAST_TOKEN")
+    if not (token and secret("APP_PASSWORD")):
+        return None
+    found = _load(_forecast, token)
+    if found is None:
+        _forecast.clear()                      # 토큰의 권한을 고치면 기다리지 않고 바로 읽히게
+    return found
