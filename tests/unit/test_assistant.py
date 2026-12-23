@@ -10,9 +10,9 @@ from types import SimpleNamespace as NS
 import pytest
 from mcp import Client
 
-from assistant.agent import SUBMIT_TOOL, SYSTEM_PROMPT, Agent, mcp_tools_to_claude
+from assistant.agent import SUBMIT_TOOL, SYSTEM_PROMPT, Agent, ask_sync, mcp_tools_to_claude
 from assistant.mcp_server import build_server
-from assistant.tools import PitTools, ToolError, parse_as_of
+from assistant.tools import MACRO_CONFIG, PitTools, ToolError, macro_labels, parse_as_of
 from assistant.verify import ABSTAINED, VERIFIED, WARNING, EvidenceIndex, _numbers_in, render, verify_answer
 from tests.fixtures.pit_fixture import AS_OF, AS_OF_EARLY, INJECTION, SAMSUNG, SL, build
 
@@ -75,6 +75,54 @@ def test_find_company_and_financial_filters(data_dir):
 
 # ---------- MCP 서버 ----------
 
+def test_corp_code_cannot_reach_other_files(data_dir):
+    """고유번호는 파일 이름에 쓰인다. 모델이 경로를 넣어도 다른 파일을 읽거나 내려받지 않는다."""
+    asked = []
+    t = PitTools(data_dir, fetch=lambda *a: asked.append(a))
+    for bad in ("../../secret", "00125521/../x", "", None, "１２３４５６７８", "125521"):
+        with pytest.raises(ToolError, match="8자리"):
+            t.get_financials(bad, AS_OF)
+        with pytest.raises(ToolError, match="8자리"):
+            t.search_dart_filings(bad, AS_OF)
+    assert asked == []
+
+
+def test_files_are_fetched_before_the_query(tmp_path):
+    """화면처럼 빈 폴더에서 시작해도, 필요한 파일만 그때 받아 답한다."""
+    source, folder, asked = tmp_path / "source", tmp_path / "folder", []
+    source.mkdir()
+    build(source)
+
+    def fetch(series_id, part):
+        asked.append(f"{series_id}/{part}")
+        found = source / "pit_versions" / series_id / f"{part}.jsonl"
+        if found.exists():
+            to = folder / "pit_versions" / series_id / found.name
+            to.parent.mkdir(parents=True, exist_ok=True)
+            to.write_bytes(found.read_bytes())
+    t = PitTools(folder, fetch=fetch)
+    assert t.get_financials(SL, AS_OF)["rows"] == PitTools(source).get_financials(SL, AS_OF)["rows"] != []
+    assert asked == [f"dart_fs/{SL}"]
+    assert t.search_dart_filings(SAMSUNG, AS_OF, lookback_days=20)["filings"]
+    assert asked[1:] == ["dart_filings/2026-10", "dart_filings/2026-11"]
+
+
+def test_macro_names_say_which_statistic(data_dir):
+    """저장된 이름이 '반도체'뿐인 지표도 수출액인지 물가지수인지 이름으로 구별된다."""
+    labels, config = macro_labels(), json.loads(MACRO_CONFIG.read_text(encoding="utf-8"))
+    assert labels["kcs_itemtrade:HS8542|export_usd"] == "전자집적회로 (반도체) 수출액"
+    assert labels["bok_ecos:402Y014/3091AA|value"] == "수출물가지수 반도체"
+    assert len(set(labels.values())) == len(labels)
+    assert len(labels) == 4 * len(config["kcs"]["hs_codes"]) + len(config["ecos"]["series"]) + len(config["eia"]["series"])
+    t = PitTools(data_dir)
+    t.labels = {"bok_ecos:722Y001/0101000|value": "설정에 적은 이름"}
+    assert t.list_macro_series(AS_OF)["series"][0]["label"] == "설정에 적은 이름"
+    rows = t.get_macro_series("bok_ecos:722Y001/0101000|value", AS_OF)["rows"]
+    assert {r["label"] for r in rows} == {"설정에 적은 이름"}
+    t.labels = {}                                                                 # 설정에 없으면 저장된 이름
+    assert t.list_macro_series(AS_OF)["series"][0]["label"] == "한국은행 기준금리"
+
+
 def test_mcp_server_exposes_read_only_tools_and_readable_errors(data_dir):
     async def go():
         async with Client(build_server(str(data_dir))) as c:
@@ -104,7 +152,11 @@ def _index():
         {"evidence_id": "OP", "value": -36_614_872_000, "unit": "KRW", "basis": "당기", "consolidation": "CFS",
          "period_end": "2026-09-30", "account_name": "영업이익(손실)", "account_id": "dart_OperatingIncomeLoss"}]})
     idx.add_tool_result("get_macro_series", "t2", {"rows": [{"evidence_id": "BR", "value": 2.75, "unit": "연%",
-                                                              "label": "한국은행 기준금리", "period_end": "2026-10-31"}]})
+                                                              "label": "한국은행 기준금리", "period_end": "2026-10-31"},
+                                                             {"evidence_id": "CHIP", "value": 25_000_000_000, "unit": "USD",
+                                                              "label": "전자집적회로 (반도체) 수출액"},
+                                                             {"evidence_id": "CHIP_PRICE", "value": 269.33, "unit": "2020=100",
+                                                              "label": "수출물가지수 반도체"}]})
     return idx
 
 
@@ -130,7 +182,10 @@ def test_verify_values_units_and_meaning():
         "값이 다름": claim("매출 9,500억", "R", 9500, "억원"),
         "기간이 다름": claim("6월 말 매출", "R", 8955, "억원", period_end="2026-06-30"),
         "단위 없음": claim("매출 8955", "R", 8955, None),
+        "물가지수를 수출액이라고 함": claim("반도체 수출 269.33", "CHIP_PRICE", 269.33, "2020=100", metric="반도체 수출액"),
     }
+    chip = claim("반도체 수출 250억 달러", "CHIP", 250, "억달러", metric="반도체 수출액")
+    assert verify_answer({"status": "ANSWERED", "answer": chip["text"], "claims": [chip]}, idx).status == VERIFIED
     for why, c in cases.items():
         r = verify_answer({"status": "ANSWERED", "answer": c["text"], "claims": [c]}, idx)
         assert r.claims[0]["status"] == WARNING and r.status == WARNING, why
@@ -249,9 +304,35 @@ def test_agent_failure_paths(data_dir):
     res, _ = agent_run(data_dir, [loop] * 3, max_steps=3)
     assert res.status == "FAILED" and "3단계" in res.error
     bad = lambda m: [tool_use("b", "get_financials", corp_code=SL, consolidation="연결")]
-    res, llm = agent_run(data_dir, [bad, lambda m: [tool_use("s", "submit_answer", status="ABSTAINED", answer="-",
-                                                             abstain_reason="x", counter_evidence=None, claims=[])]])
+    res, llm = agent_run(data_dir, [bad, abstain])
     assert res.steps[0]["tool_calls"][0]["is_error"] and llm.calls[1]["messages"][-1]["content"][0]["is_error"]
+
+
+def abstain(m):
+    return [tool_use("s", "submit_answer", status="ABSTAINED", answer="-", abstain_reason="x", counter_evidence=None, claims=[])]
+
+
+def test_ask_in_process_with_history_and_progress(data_dir):
+    """화면이 쓰는 길: 서버를 따로 띄우지 않고, 앞선 대화를 함께 보내고, 어떤 도구를 쓰는지 알린다."""
+    llm, seen = ScriptedLLM([lambda m: [tool_use("l", "list_macro_series")], abstain]), []
+    res = ask_sync("그럼 지난달은?", source=PitTools(data_dir), as_of=AS_OF, llm=llm, on_tool=seen.append,
+                   history=[("기준금리는?", "2.75%입니다.")])
+    assert res.status == ABSTAINED and res.question == "그럼 지난달은?" and seen == ["list_macro_series", "submit_answer"]
+    first = llm.calls[0]["messages"]
+    assert len(first) == 1 and first[0]["role"] == "user"
+    text = first[0]["content"]
+    assert text.index("앞선 질문: 기준금리는?") < text.index("앞선 답: 2.75%입니다.") < text.index("질문: 그럼 지난달은?")
+    alone = ScriptedLLM([abstain])
+    ask_sync("기준금리는?", source=PitTools(data_dir), as_of=AS_OF, llm=alone)
+    assert "앞선" not in alone.calls[0]["messages"][0]["content"]
+
+
+def test_ask_raises_the_first_cause(data_dir):
+    """MCP 클라이언트가 오류를 묶어 올려도, 화면과 명령줄은 원래 오류를 보고 안내한다."""
+    def fail(m):
+        raise ConnectionError("연결 끊김")
+    with pytest.raises(ConnectionError, match="연결 끊김"):
+        ask_sync("질문", source=PitTools(data_dir), as_of=AS_OF, llm=ScriptedLLM([fail]))
 
 
 # ---------- 평가 세트 ----------

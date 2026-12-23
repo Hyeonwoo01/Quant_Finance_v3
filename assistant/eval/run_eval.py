@@ -71,7 +71,7 @@ async def main_async(args) -> int:
         cases = [c for c in cases if c["id"] in set(args.only.split(","))]
     rows, transcripts = [], []
     for c in cases:
-        res = await ask(c["question"], data_dir=args.data_dir, as_of=c["as_of"], provider=args.provider,
+        res = await ask(c["question"], source=args.data_dir, as_of=c["as_of"], provider=args.provider,
                         model=args.model)
         rows.append(score(c, res))
         transcripts.append({"case": c, "result": res.to_dict()})

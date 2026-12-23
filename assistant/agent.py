@@ -23,10 +23,10 @@ import sys
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Optional, Union
 
 from assistant.llm_backends import CLAUDE_MODEL, ClaudeBackend, make_backend, provider_errors
-from assistant.tools import parse_as_of
+from assistant.tools import PitTools, parse_as_of
 from assistant.verify import EvidenceIndex, Verification, render, verify_answer
 
 MODEL = CLAUDE_MODEL
@@ -71,7 +71,8 @@ SUBMIT_TOOL = {          # 공급자 공통 정의. 어댑터가 각 형식으�
                         "evidence_id": {"type": "string", "description": "도구 결과 행의 evidence_id"},
                         "value": {"type": ["number", "null"], "description": "답에 표시한 숫자 (단위 환산 후 표시값)"},
                         "unit": {"type": ["string", "null"], "description": "표시 단위 (예: 억원, 조원, %, 억달러, 2020=100)"},
-                        "metric": {"type": ["string", "null"], "description": "지표 이름 (예: 영업이익, 매출액, 기준금리)"},
+                        "metric": {"type": ["string", "null"],
+                                   "description": "지표 이름. 근거 행의 account_name이나 label에 적힌 말로 쓴다 (예: 영업이익, 한국은행 기준금리)"},
                         "period_end": {"type": ["string", "null"], "description": "근거 행의 period_end (YYYY-MM-DD)"},
                         "basis": {"type": ["string", "null"], "description": "재무 수치면 근거 행의 basis: 당기 또는 당기누적"},
                         "consolidation": {"type": ["string", "null"], "description": "재무 수치면 근거 행의 consolidation: CFS 또는 OFS"},
@@ -121,11 +122,12 @@ class Agent:
     """backend: assistant.llm_backends의 어댑터. Anthropic 클라이언트를 바로 주면 Claude 어댑터로 감싼다."""
 
     def __init__(self, backend, mcp_client, *, as_of_utc: datetime, model: str = MODEL, max_steps: int = MAX_STEPS,
-                 effort: str = "medium", use_fallbacks: bool = True):
+                 effort: str = "medium", use_fallbacks: bool = True, on_tool=None):
         if not hasattr(backend, "next_turn"):
             backend = ClaudeBackend(backend, model, system=SYSTEM_PROMPT, effort=effort, use_fallbacks=use_fallbacks)
         self.backend, self.mcp = backend, mcp_client
         self.as_of, self.max_steps = as_of_utc, max_steps
+        self.on_tool = on_tool or (lambda name: None)      # 도구를 부르기 직전에 이름을 알린다 (화면의 진행 표시)
 
     async def _run_tool(self, call, schemas: dict, index: EvidenceIndex) -> tuple[tuple, dict]:
         args = dict(call.input or {})
@@ -146,12 +148,17 @@ class Agent:
                   "overrides": overrides, "evidence_rows": n, "result_chars": len(text)}
         return (call.id, text, bool(result.is_error)), record
 
-    async def ask(self, question: str) -> AgentResult:
+    async def ask(self, question: str, history=()) -> AgentResult:
+        """history: 앞선 (질문, 답) 목록. 질문의 뜻을 알아듣는 데만 쓴다. 숫자의 근거는 이번 질문의 도구 결과에서만 찾는다."""
         listed = await self.mcp.list_tools()
         schemas = {t.name: t.input_schema for t in listed.tools}
         tools = self.backend.tool_defs(listed.tools, SUBMIT_TOOL)
         user = (f"기준 시각(as_of): {self.as_of.isoformat()} (UTC)\n"
-                f"이 시각에 알 수 있었던 정보로만 답한다.\n\n질문: {question}")
+                "이 시각에 알 수 있었던 정보로만 답한다.\n\n")
+        if history:
+            user += ("앞선 대화다. 질문의 뜻을 알아듣는 데만 쓰고, 숫자는 도구로 다시 찾아 근거를 단다.\n\n"
+                     + "".join(f"앞선 질문: {q}\n앞선 답: {a}\n\n" for q, a in history))
+        user += f"질문: {question}"
         messages = self.backend.start(user)
         index, steps, submission, reminded = EvidenceIndex(), [], None, False
         for i in range(1, self.max_steps + 1):
@@ -172,6 +179,7 @@ class Agent:
                 continue
             results = []
             for c in turn.tool_calls:
+                self.on_tool(c.name)
                 if c.parse_error:
                     step.tool_calls.append({"tool_use_id": c.id, "name": c.name, "input": None, "is_error": True,
                                             "error": c.parse_error})
@@ -203,15 +211,30 @@ def server_params(data_dir: str):
     return StdioServerParameters(command=sys.executable, args=["-m", "assistant.mcp_server"], env=env, cwd=str(REPO_ROOT))
 
 
-async def ask(question: str, *, data_dir: str, as_of: Optional[str], provider: str = "anthropic",
-              model: Optional[str] = None, max_steps: int = MAX_STEPS, llm=None) -> AgentResult:
-    """MCP 서버를 하위 프로세스(stdio)로 띄워 질문 하나에 답한다.
-    provider: anthropic(Claude) 또는 openai(GPT). 인증키는 각 SDK가 환경변수에서 읽는다. llm: 테스트용 클라이언트."""
+async def ask(question: str, *, source: Union[str, PitTools], as_of: Optional[str] = None, provider: str = "anthropic",
+              model: Optional[str] = None, api_key: Optional[str] = None, max_steps: int = MAX_STEPS, llm=None,
+              history=(), on_tool=None) -> AgentResult:
+    """질문 하나에 답한다. source가 데이터 디렉터리면 MCP 서버를 하위 프로세스(stdio)로, PitTools면 같은 프로세스에서 띄운다.
+    provider: anthropic(Claude) 또는 openai(GPT). api_key를 비우면 각 SDK가 환경변수에서 읽는다. llm: 테스트용 클라이언트."""
     from mcp import Client
+    from assistant.mcp_server import build_server
     t = parse_as_of(as_of)
-    backend = make_backend(provider, model=model, system=SYSTEM_PROMPT, client=llm)
-    async with Client(server_params(data_dir)) as mcp_client:
-        return await Agent(backend, mcp_client, as_of_utc=t, max_steps=max_steps).ask(question)
+    backend = make_backend(provider, model=model, system=SYSTEM_PROMPT, client=llm, api_key=api_key)
+    server = build_server(source) if isinstance(source, PitTools) else server_params(source)
+    try:
+        async with Client(server) as mcp_client:
+            return await Agent(backend, mcp_client, as_of_utc=t, max_steps=max_steps, on_tool=on_tool).ask(question, history)
+    finally:
+        if llm is None:
+            await backend.client.close()
+
+
+def ask_sync(question: str, **kw) -> AgentResult:
+    """ask를 끝까지 돌린다. MCP 클라이언트가 묶어서 올린 오류는 첫 원인으로 바꿔 올린다."""
+    try:
+        return asyncio.run(ask(question, **kw))
+    except BaseExceptionGroup as g:
+        raise _first_cause(g) from None
 
 
 def _first_cause(e: BaseException) -> BaseException:
@@ -239,11 +262,8 @@ def main(argv=None) -> int:
     auth, rate, status, conn = provider_errors(args.provider)
     key_env = "ANTHROPIC_API_KEY" if args.provider == "anthropic" else "OPENAI_API_KEY"
     try:
-        try:
-            res = asyncio.run(ask(args.question, data_dir=args.data_dir, as_of=args.as_of, provider=args.provider,
-                                  model=args.model, max_steps=args.max_steps))
-        except BaseExceptionGroup as g:          # MCP 클라이언트가 안쪽 오류를 묶어서 올린다 → 첫 원인으로
-            raise _first_cause(g) from None
+        res = ask_sync(args.question, source=args.data_dir, as_of=args.as_of, provider=args.provider, model=args.model,
+                       max_steps=args.max_steps)
     except auth:
         print(f"인증 실패 — {key_env}를 확인", file=sys.stderr)
         return 2

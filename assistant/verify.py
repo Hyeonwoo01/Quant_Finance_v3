@@ -120,8 +120,13 @@ def _value_problem(claim: dict, row: dict) -> Optional[str]:
     shown = rv / scale                                # 근거 값을 주장의 표시 단위로
     step = 10 ** (-_decimals(cv))                     # 표시된 마지막 자리 1단위까지 (반올림·버림)
     if abs(shown - cvf) >= step and abs(shown - cvf) > 1e-9 * max(1.0, abs(shown)):
-        return f"값 불일치: 주장 {cv} {claim.get('unit')} / 근거 {rv} {row.get('unit')} (= {shown:,.4g} {claim.get('unit')})"
+        return f"값 불일치: 주장 {cv} {claim.get('unit')} / 근거 {rv:,} {row.get('unit')} (= {shown:,.4g} {claim.get('unit')})"
     return None
+
+
+def _name(v) -> str:
+    """지표 이름을 견줄 때 쓰는 꼴: 빈칸과 괄호를 뺀다 ('전자집적회로 (반도체) 수출액'과 '반도체 수출액')."""
+    return re.sub(r"[\s()]", "", str(v or ""))
 
 
 def _meaning_problems(claim: dict, row: dict) -> list:
@@ -130,9 +135,9 @@ def _meaning_problems(claim: dict, row: dict) -> list:
         c = claim.get(key)
         if c and row.get(key) and str(c) != str(row[key]):
             p.append(f"{label} 불일치: 주장 {c} / 근거 {row[key]}")
-    metric = (claim.get("metric") or "").replace(" ", "")
+    metric = _name(claim.get("metric"))
     if metric:
-        names = [str(row.get(k) or "").replace(" ", "") for k in ("account_name", "account_id", "label", "report_nm")]
+        names = [_name(row.get(k)) for k in ("account_name", "account_id", "label", "report_nm")]
         if not any(metric in n or (n and n in metric) for n in names):
             p.append(f"지표 불일치 가능: 주장 '{claim.get('metric')}' / 근거 {[n for n in names if n]}")
     return p
