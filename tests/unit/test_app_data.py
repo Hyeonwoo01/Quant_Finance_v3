@@ -64,6 +64,9 @@ def test_results_on_screen_are_the_recorded_ones():
                      f"{signed(t['after'], 4)} (t {t['after_t']:.2f})"):
             assert text in guide
     assert new["trials"][new["chosen"]]["passed"] and f"→ {new['total_trials']}" in guide
+    added = new["trials"]["chg_ridge_ev"]                                      # 합격했지만 나아진 정도가 기준에 못 미쳐 고르지 않은 모델
+    assert f"| {signed(added['gain'], 4)} (t {added['gain_t']:.2f}) |" in guide and f"t가 {new['needed_gain_t']}보다 크면" in guide
+    assert added["gain_t"] < new["needed_gain_t"] and new["chosen"] == "chg_ridge"
 
 
 # ---------- 재무·공시 ----------

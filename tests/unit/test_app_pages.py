@@ -59,7 +59,7 @@ def unlock(at: AppTest, password: str) -> AppTest:
 def test_results_page_shows_verdicts_trials_and_that_profit_is_simulated():
     at = open_page("results").run()
     text = words(at)
-    for must in ("두 종목 가운데 더 오를 쪽을 고르면 100번에 53번꼴", "샀다고 치고 계산하면", "16%라", "모델 36개를 시험", "모의 결과"):
+    for must in ("두 종목 가운데 더 오를 쪽을 고르면 100번에 53번꼴", "샀다고 치고 계산하면", "16%라", "모델 37개를 시험", "미리 정한 기준(t 1.65)에 못 미쳐", "모의 결과"):
         assert must in text, must
     for model, period in (("H2", "2016년"), ("new", "2018년")):
         at = at.segmented_control[0].set_value(model).run()
