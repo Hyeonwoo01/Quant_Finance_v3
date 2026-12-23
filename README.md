@@ -8,6 +8,13 @@
 시세와 공시로 한국 주식을 분석하고 예측하는 개인 프로젝트입니다. 미래 정보가 조금만 섞여도 예측이 잘 맞는 것처럼 보이기 때문에,
 모든 데이터를 그때 실제로 알 수 있었던 값으로만 저장하고 검증합니다. 모아 둔 공시에서 답을 찾고 숫자가 맞는지 확인하는 AI Agent도 들어 있습니다.
 
+<p>
+  <img src="docs/images/results.png" width="49%" alt="모델 성적 화면. 순위를 맞히는 힘은 확인, 오를지 내릴지 맞히는 것은 아님, 비용을 뺀 수익은 미확인, 재무와 공시를 더한 모델은 합격">
+  <img src="docs/images/company.png" width="49%" alt="회사별 실적과 공시 화면. 삼성전자의 분기별 매출과 영업이익 막대그래프">
+</p>
+
+왼쪽은 모델 성적, 오른쪽은 회사별 실적과 공시 화면입니다 (2026-12-23). 실행하는 방법은 [화면](#화면)에 있습니다.
+
 > **English summary.** A research platform that adds US/global industry and macro data to Korean equity analysis and
 > tests, strictly point-in-time, whether that information actually improves forecasts, risk and valuation.
 > The current code covers the data foundation and return prediction models. The data foundation includes
