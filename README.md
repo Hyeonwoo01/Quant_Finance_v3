@@ -10,10 +10,17 @@
 
 <p>
   <img src="docs/images/results.png" width="49%" alt="모델 성적 화면. 순위를 맞히는 힘은 확인, 오를지 내릴지 맞히는 것은 아님, 비용을 뺀 수익은 미확인, 재무와 공시를 더한 모델은 합격">
+  <img src="docs/images/yearly.png" width="49%" alt="모델 성적 화면의 연도별 순위 상관 막대그래프. 2016년부터 2026년 9월까지 모든 막대가 0보다 큼">
   <img src="docs/images/company.png" width="49%" alt="회사별 실적과 공시 화면. 삼성전자의 분기별 매출과 영업이익 막대그래프">
+  <img src="docs/images/chat.png" width="49%" alt="AI에게 묻기 화면. 질문 예시 세 개와 질문을 적는 칸">
 </p>
 
-왼쪽은 모델 성적, 오른쪽은 회사별 실적과 공시 화면입니다 (2026-12-23). 실행하는 방법은 [화면](#화면)에 있습니다.
+위 두 장은 모델 성적, 아래는 회사별 실적과 공시, AI에게 묻기 화면입니다 (2026-12-23). 실행하는 방법은 [화면](#화면)에 있습니다.
+
+**AI에게 묻기**는 모아 둔 공시와 재무제표, 산업·거시 지표에서 답을 찾는 챗봇입니다. "삼성전자의 최근 분기 영업이익은?"처럼 물으면
+AI(Claude 또는 GPT)가 필요한 자료를 골라 읽고 답합니다. 답에 쓴 숫자는 프로그램이 원래 자료와 다시 맞춰 본 뒤 확인, 주의, 보류 가운데
+하나로 표시합니다. 자료로 답할 수 없는 질문은 보류하게 했고, 주가는 이용 조건 때문에 AI에 넣지 않습니다. 구조는
+[8절](#8-ai-어시스턴트-dart--mcp--agent)에 있습니다.
 
 > **English summary.** A research platform that adds US/global industry and macro data to Korean equity analysis and
 > tests, strictly point-in-time, whether that information actually improves forecasts, risk and valuation.
