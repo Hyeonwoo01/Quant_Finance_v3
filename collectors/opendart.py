@@ -277,7 +277,8 @@ def fs_records(rows: list, *, filing: FilingRef, fs_div: str, contract_id: str, 
     """재무제표 응답 → 계정별 PIT 레코드. 정정 보고서는 값이 바뀐 계정만 이전 버전을 가리키는 새 revision으로 넣는다.
 
     metric_id = 연결구분|재무제표|계정ID|계정명|당기 또는 당기누적. 같은 응답 안에서 이름이 겹치면 #2, #3을 붙인다.
-    기간: observation_period_end = 보고 기간 말일. 3개월·누적 구분은 metric_id에 있다.
+    기간: observation_period_end = 보고 기간 말일. '당기'는 응답의 thstrm_amount 그대로라 덮는 기간이 보고서마다 다르다: 분기·반기 손익계산서는
+    석 달, 분기·반기 현금흐름표는 사업연도 시작부터의 누적, 사업보고서는 사업연도 전체. 읽는 쪽에서 나눈다 (assistant/tools._basis).
     """
     avail = available_at(filing.rcept_dt, ingested_at_utc)
     seen, out, same, older, errors = Counter(), [], 0, 0, []

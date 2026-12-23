@@ -101,11 +101,46 @@ def test_plain_words_find_accounts_that_the_company_named_differently(tmp_path):
         c = verify_answer({"status": "ANSWERED", "answer": "매출은 100억 원", "claims": [
             claim("매출 100억 원", row["evidence_id"], 100, "억원", metric=metric)]}, index).claims[0]
         assert c["status"] == status and (c["corp_code"], c["account_id"]) == (GANA, "ifrs-full_Revenue")
-    for row in t.get_financials(GANA, account_query="분기순손익")["rows"]:      # 이름은 같지만 현금흐름표의 "당기"는 연초부터 누적이다
-        index.add_tool_result("get_financials", "t", row)
-        c = verify_answer({"status": "ANSWERED", "answer": "순손실", "claims": [
-            claim("순손실", row["evidence_id"], row["value"], "원", metric="당기순이익")]}, index).claims[0]
-        assert c["status"] == (WARNING if row["statement"] == "CF" else VERIFIED)
+
+
+def test_each_amount_says_which_period_it_covers(tmp_path):
+    """저장된 '당기'는 분기보고서의 손익계산서에서만 석 달 금액이다. 한 해 금액이나 누적을 '최근 분기'라고 답하지 않게 한다 (2026-12-23)."""
+    ids = {"매출액": ("IS", "ifrs-full_Revenue"), "영업이익": ("IS", "dart_OperatingIncomeLoss"), "주당이익": ("IS", "ifrs-full_BasicEarningsLossPerShare"),
+           "순이익": ("CF", "ifrs-full_ProfitLoss"), "자산총계": ("BS", "ifrs-full_Assets")}
+
+    def filed(no, end, assets=1000, income="IS", **amounts):
+        rows = [("CFS", income if ids[name][0] == "IS" else ids[name][0], ids[name][1], name, *v)
+                for name, v in {**amounts, "자산총계": (assets, None)}.items()]
+        return statement(GANA, no, end, rows)
+    third = filed("20261116000001", date(2026, 9, 30), 매출액=(120, 330), 영업이익=(12, 33), 주당이익=(3, 9), 순이익=(25, None))
+    annual = filed("20270316000001", date(2026, 12, 31), income="CIS",                 # 손익을 포괄손익계산서로 옮겨 적은 회사
+                   매출액=(460, None), 영업이익=(30, None), 주당이익=(11, None), 순이익=(31, None))
+    PITFileStore(tmp_path / "a", default_registry()).append(third + annual)
+
+    def seen(folder="a"):
+        rows = [r for name in ids for r in PitTools(tmp_path / folder).get_financials(GANA, account_query=name)["rows"]]
+        return {(r["account_name"], r["period_end"][5:7], r["basis"]): r["value"] / 10**8 for r in rows}, rows
+    amounts, rows = seen()
+    assert amounts == {
+        ("매출액", "09", "당기"): 120, ("매출액", "09", "당기누적"): 330, ("영업이익", "09", "당기"): 12, ("영업이익", "09", "당기누적"): 33,
+        ("주당이익", "09", "당기"): 3, ("주당이익", "09", "당기누적"): 9, ("순이익", "09", "당기누적"): 25, ("자산총계", "09", "당기"): 1000,
+        ("매출액", "12", "사업연도"): 460, ("영업이익", "12", "사업연도"): 30, ("주당이익", "12", "사업연도"): 11, ("순이익", "12", "사업연도"): 31,
+        ("자산총계", "12", "당기"): 1000, ("매출액", "12", "당기"): 130, ("영업이익", "12", "당기"): -3}      # 4분기 = 한 해 - 3분기 누적. 주당이익은 빼서 구할 수 없다
+
+    index, q4 = EvidenceIndex(), next(r for r in rows if "derivation" in r and r["account_name"] == "영업이익")
+    year = next(r for r in rows if r["evidence_id"] == q4["derived_from"][0])
+    assert index.add_tool_result("get_financials", "t", rows) == len(index) and year["value"] == 30 * 10**8       # 계산한 행의 근거 이름이 겹치지 않는다
+    answer = {"status": "ANSWERED", "answer": "4분기 영업손실은 3억 원", "claims": [
+        claim("4분기 영업손실 3억 원", q4["evidence_id"], -3, "억원", metric="영업이익", basis="당기", period_end="2026-12-31"),
+        claim("한 해 금액을 분기라고 함", year["evidence_id"], 30, "억원", metric="영업이익", basis="당기")]}
+    v = verify_answer(answer, index)
+    assert [c["status"] for c in v.claims] == [VERIFIED, WARNING] and "근거 사업연도" in v.claims[1]["problems"][0]
+    assert v.claims[0]["derivation"] == "사업보고서의 사업연도 금액에서 2026-09-30까지의 누적을 뺀 값" and v.claims[0]["derivation"] in render(answer, v)
+
+    for folder, reports in {"단위가 어긋남": third + filed("20270316000001", date(2026, 12, 31), 30_000, 매출액=(460, None)),
+                            "3분기 보고서 없음": annual}.items():
+        PITFileStore(tmp_path / folder, default_registry()).append(reports)
+        assert ("매출액", "12", "사업연도") in seen(folder)[0] and ("매출액", "12", "당기") not in seen(folder)[0]
 
 
 # ---------- MCP 서버 ----------

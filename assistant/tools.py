@@ -24,6 +24,7 @@ from collectors.opendart_corpcode import SERIES_CORP_MASTER
 from core.data_contracts import ContractRegistry, Purpose
 from core.security_master import SecurityMaster
 from core.source_registry import default_registry
+from feature_store.fundamental_features import SCALE_JUMP
 from storage.pit_store import PITFileStore, by_period_month
 
 MAX_ROWS = 60
@@ -38,6 +39,8 @@ KEY_ACCOUNTS = ("ifrs-full_Revenue", "dart_OperatingIncomeLoss", "ifrs-full_Prof
 PLAIN_NAMES = {"매출액?|영업수익|수익": ("ifrs-full_Revenue",),
                "영업(이익|손익|손실)": ("dart_OperatingIncomeLoss", "ifrs-full_ProfitLossFromOperatingActivities"),
                "순(이익|손익|손실)": ("ifrs-full_ProfitLoss",)}
+RESULTS = frozenset(a for ids in PLAIN_NAMES.values() for a in ids)       # 매출·영업이익·순이익
+INCOME = ("IS", "CIS")                                                   # 손익계산서, 포괄손익계산서
 ATTRIBUTION = {"OpenDART": "출처: 금융감독원 전자공시시스템(DART)", "KCS": "출처: 관세청, 공공데이터포털",
                "BOK": "출처: 한국은행 ECOS", "EIA": "Source: U.S. Energy Information Administration"}
 
@@ -50,6 +53,34 @@ def standard_accounts(name: Optional[str]) -> tuple:
     """'매출', '당기순이익(손실)'처럼 흔히 쓰는 이름 → 표준 계정 ID. '매출원가'처럼 다른 계정이면 빈 값."""
     plain = re.sub(r"\s|\(.*?\)", "", name or "")
     return next((ids for words, ids in PLAIN_NAMES.items() if re.fullmatch(f"(연결|별도|당기|분기|반기|누적)*({words})", plain)), ())
+
+
+def _basis(statement: str, stored: str, interim: bool) -> str:
+    """저장된 '당기'가 실제로 어느 기간의 금액인가. 손익계산서의 '당기'는 분기·반기보고서(interim)에서만 석 달 금액이고, 사업보고서에서는
+    사업연도 전체 금액이다. 현금흐름표에는 석 달 금액이 없어 분기·반기보고서의 '당기'도 사업연도 시작부터의 누적이다."""
+    if statement == "BS":
+        return stored                               # 기말 잔액
+    if not interim:
+        return "사업연도"
+    return "당기누적" if statement == "CF" else stored
+
+
+def _last_quarters(rows: list, assets: dict) -> list:
+    """사업보고서에는 마지막 석 달 금액이 없다. 사업연도 금액에서 석 달 전 보고서의 누적을 뺀 행을 만든다. 화면의 분기별 그래프와 같은
+    규칙이라(app/public_data.quarterly) 두 보고서의 자산이 SCALE_JUMP배 넘게 다르면 단위가 어긋난 것으로 보고 만들지 않는다."""
+    results = [r for r in rows if r["statement"] in INCOME and r["account_id"] in RESULTS]
+    totals, out = {(r["account_id"], r["unit"], r["period_end"]): r for r in results if r["basis"] == "당기누적"}, []
+    for r in results:
+        if r["basis"] != "사업연도":
+            continue
+        end = r["period_end"]
+        before = _iso((pd.Timestamp(end) - pd.offsets.MonthEnd(3)).date())
+        q, scale = totals.get((r["account_id"], r["unit"], before)), assets.get(end, 0) / (assets.get(before) or float("inf"))
+        if q and 1 / SCALE_JUMP < scale < SCALE_JUMP:
+            out.append({**r, "basis": "당기", "value": r["value"] - q["value"], "evidence_id": f"{r['evidence_id']}|마지막 석 달",
+                        "derivation": f"사업보고서의 사업연도 금액에서 {before}까지의 누적을 뺀 값", "derived_from": [r["evidence_id"], q["evidence_id"]],
+                        "available_at_utc": max(r["available_at_utc"], q["available_at_utc"])})
+    return out
 
 
 def parse_as_of(as_of: Optional[str], now: Optional[datetime] = None) -> datetime:
@@ -206,7 +237,8 @@ class PitTools:
         consolidation: CFS(연결) 또는 OFS(별도). statement: BS·IS·CIS·CF 중 하나(선택).
         account_query: 계정명 일부 또는 계정 ID(예: '영업이익', 'ifrs-full_Revenue'). 비우면 주요 계정.
             매출·영업이익·순이익은 회사가 다른 이름으로 적었어도 손익계산서의 표준 계정으로 찾는다.
-        basis: '당기'는 그 분기(3개월) 또는 시점 잔액, '당기누적'은 연초부터 누적.
+        basis: '당기'는 그 분기 석 달 금액(재무상태표는 기말 잔액), '당기누적'은 사업연도 시작부터의 누적, '사업연도'는 사업연도 전체 금액.
+            사업보고서가 있으면 마지막 석 달 금액도 계산해 '당기'로 더한다 (derivation에 계산 방법).
         """
         t, corp_code = parse_as_of(as_of, self.now()), _corp_code(corp_code)
         if consolidation not in ("CFS", "OFS"):
@@ -214,22 +246,25 @@ class PitTools:
         if statement and statement not in ("BS", "IS", "CIS", "CF"):
             raise ToolError("statement는 BS·IS·CIS·CF 중 하나")
         df = self._query(t, SERIES_FS, [corp_code], entity_id=corp_code)
+        lines = [((r.metric_id.split("|") + [""] * 5)[:5], _iso(r.observation_period_end), r) for r in df.itertuples()]
+        # 손익계산서에 누적 금액이 있으면 분기·반기보고서, 없으면 사업보고서다 (2026-12-23까지 모은 1,583묶음에 예외 없음)
+        interim = {(fs, end) for (fs, sj, _, _, basis), end, _ in lines if sj in INCOME and basis.startswith("당기누적")}
+        assets = {end: r.value for (fs, sj, aid, _, _), end, r in lines if (fs, sj, aid) == (consolidation, "BS", "ifrs-full_Assets")}
         rows, reports, standard = [], {}, standard_accounts(account_query)
-        for r in df.itertuples():
-            fs_div, sj, aid, anm, basis = (r.metric_id.split("|") + [""] * 5)[:5]
-            reports.setdefault(r.source_document_id, {"rcept_no": r.source_document_id,
-                                                      "period_end": _iso(r.observation_period_end)})
+        for (fs_div, sj, aid, anm, basis), end, r in lines:
+            reports.setdefault(r.source_document_id, {"rcept_no": r.source_document_id, "period_end": end})
             if fs_div != consolidation or (statement and sj != statement):
                 continue
             if account_query:
                 if (account_query not in aid and account_query.replace(" ", "") not in anm.replace(" ", "")
-                        and not (aid in standard and sj in ("IS", "CIS"))):
+                        and not (aid in standard and sj in INCOME)):
                     continue
             elif aid not in KEY_ACCOUNTS:
                 continue
             rows.append({"corp_code": corp_code, "consolidation": fs_div, "statement": sj, "account_id": aid, "account_name": anm,
-                         "basis": basis.split("#")[0], "period_end": _iso(r.observation_period_end),
+                         "basis": _basis(sj, basis.split("#")[0], (fs_div, end) in interim), "period_end": end,
                          "value": r.value, "unit": r.unit, "rcept_no": r.source_document_id, **self._evidence(r)})
+        rows += _last_quarters(rows, assets)
         rows.sort(key=lambda x: (x["period_end"] or "", x["statement"], x["account_id"], x["basis"]), reverse=True)
         out = self._header(t, "get_financials", corp_code=corp_code, account_query=account_query,
                            consolidation=consolidation, statement=statement)

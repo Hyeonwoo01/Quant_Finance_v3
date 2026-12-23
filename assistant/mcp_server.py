@@ -66,7 +66,9 @@ def build_server(source: Union[str, PitTools], screen_tools=()) -> MCPServer:
                                                                               "다른 이름으로 적었어도 찾는다. 비우면 주요 계정")] = None,
                        consolidation: Annotated[str, Field(description="CFS(연결) 또는 OFS(별도)")] = "CFS",
                        statement: Annotated[Optional[str], Field(description="BS·IS·CIS·CF 중 하나 (선택)")] = None) -> dict:
-        """정기보고서 재무제표 값. basis '당기'는 그 분기(3개월) 값 또는 기말 잔액, '당기누적'은 연초부터 누적."""
+        """정기보고서 재무제표 값. basis '당기'는 그 분기 석 달 금액(재무상태표는 기말 잔액), '당기누적'은 사업연도 시작부터의 누적,
+        '사업연도'는 사업연도 전체 금액이다. 분기 실적을 물으면 '당기' 행으로 답한다. '당기' 행이 없으면 누적이나 사업연도 금액이라고 밝힌다.
+        derivation이 있는 행은 보고서에 적힌 값이 아니라 그렇게 계산한 값이므로 답에 밝힌다."""
         return _call(tools.get_financials, corp_code, as_of, account_query, consolidation, statement)
 
     @mcp.tool(annotations=READ_ONLY)

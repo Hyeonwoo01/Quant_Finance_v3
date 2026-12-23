@@ -143,6 +143,9 @@ def test_whole_year_amounts_never_become_a_quarter():
     """9월에 결산하는 회사의 9월 보고서는 사업보고서라 한 해 금액이다. 3분기로 그리면 네 배쯤 큰 막대가 된다."""
     september = daily_reports("2", date(2026, 9, 30), [("CFS", "IS", "ifrs-full_Revenue", "매출액", 480, None)])
     assert P.quarterly(september)["revenue"].isna().all() and P.annual(september).empty
+    for quarter, before in ((3, (2026, 2)), (1, (2025, 4))):                                 # 9월, 3월 결산: 앞 분기까지의 누적이 있으면 뺀다
+        r = reports((*before, "CFS", "1", 1000, 90, 300), (2026, quarter, "CFS", "2", 1000, 480, None))
+        assert P.quarterly(r)["revenue"].tolist() == [90, 180]
     december = daily_reports("3", date(2026, 12, 31), [("CFS", "IS", "ifrs-full_Revenue", "매출액", 480, None)])
     assert P.annual(december)["revenue"].tolist() == [480 * EOK]
 

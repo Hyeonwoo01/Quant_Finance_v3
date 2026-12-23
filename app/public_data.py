@@ -189,22 +189,20 @@ def merge_reports(history: pd.DataFrame, latest: pd.DataFrame, corp: str) -> pd.
 
 
 def whole_year(reports: pd.DataFrame) -> pd.Series:
-    """금액이 한 해 값인 사업보고서인가. 분기·반기보고서에는 누적 금액이 함께 있고 사업보고서에는 없다."""
+    """금액이 사업연도 전체 값인 사업보고서인가. 분기·반기보고서에는 누적 금액이 함께 있고 사업보고서에는 없다."""
     return reports[[f"{k}_cum" for k in ITEMS]].isna().all(axis=1)
 
 
 def quarterly(reports: pd.DataFrame) -> pd.DataFrame:
-    """회사 하나의 분기 실적 (색인: 분기). 분기·반기 보고서의 금액은 석 달 값이고, 4분기 = 사업보고서 − 3분기 누적이다.
-    두 보고서의 연결·별도가 다르거나 자산이 20배 넘게 다르면 4분기를 비운다 (모델의 실적 신호, change_features와 같은 규칙).
-    12월이 아닌 달에 끝나는 사업보고서도 한 해 금액이라 분기로 나눌 수 없어 비운다."""
-    r = reports.set_index(["year", "quarter"]).sort_index()
-    year, q = (r.index.get_level_values(i).to_numpy() for i in (0, 1))
-    before = r.reindex(pd.MultiIndex.from_arrays([year, q - 1]))
+    """회사 하나의 분기 실적 (색인: 분기). 분기·반기 보고서의 금액은 석 달 값이고, 사업보고서의 마지막 분기 = 사업연도 금액 − 앞 분기까지의
+    누적이다 (12월 결산이면 4분기). 두 보고서의 연결·별도가 다르거나 자산이 20배 넘게 다르거나 앞 분기의 누적이 없으면 비운다.
+    모델의 실적 신호(change_features), AI가 읽는 값(assistant/tools._last_quarters)과 같은 규칙이다."""
+    r = reports.set_index(pd.PeriodIndex.from_fields(year=reports["year"], quarter=reports["quarter"], freq="Q")).sort_index()
+    before = r.reindex(r.index - 1)
     scale = r["assets"].where(r["assets"] > 0).to_numpy() / before["assets"].where(before["assets"] > 0).to_numpy()
     same = (r["fs_div"].to_numpy() == before["fs_div"].to_numpy()) & (scale < SCALE_JUMP) & (scale > 1 / SCALE_JUMP)
-    out = {k: np.where(whole_year(r), np.where((q == 4) & same, r[k] - before[f"{k}_cum"].to_numpy(), np.nan), r[k]) for k in ITEMS}
-    index = pd.PeriodIndex.from_fields(year=year, quarter=q, freq="Q")
-    return pd.DataFrame({**out, "fs_div": r["fs_div"].to_numpy(), "rcept_no": r["rcept_no"].to_numpy()}, index=index)
+    out = {k: np.where(whole_year(r), np.where(same, r[k] - before[f"{k}_cum"].to_numpy(), np.nan), r[k]) for k in ITEMS}
+    return pd.DataFrame({**out, "fs_div": r["fs_div"].to_numpy(), "rcept_no": r["rcept_no"].to_numpy()}, index=r.index)
 
 
 def annual(reports: pd.DataFrame) -> pd.DataFrame:

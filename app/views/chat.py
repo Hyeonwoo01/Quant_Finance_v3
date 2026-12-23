@@ -25,7 +25,7 @@ SCREEN_NOTE = """
 
 화면 안내:
 - get_financials로 매출·영업이익·순이익을 찾은 회사는 프로그램이 답 아래에 최근 3년의 분기별 그래프와 2015년부터의 표를 붙인다.
-  재무제표가 없다고 나온 코스닥 회사도 붙인다.
+  재무제표가 없다고 나온 코스닥 회사도 붙인다. 12월에 결산하지 않는 회사는 사업연도별로 그리거나, 지난 보고서가 없어 그리지 못한다.
 - 그래서 실적의 추이나 그래프를 물으면 자료가 없다고 하거나 보류하지 않는다. get_financials로 그 항목을 찾은 뒤 ANSWERED로 답하고,
   지난 분기는 아래 그래프에 있다고 쓴다. 그래프의 숫자는 도구가 돌려준 값이 아니므로 답에 쓰지 않는다."""
 STEPS = {"find_company": "회사를 찾는 중", "search_dart_filings": "공시를 찾는 중", "get_financials": "재무제표를 읽는 중",
@@ -123,7 +123,7 @@ def results_to_draw(r: dict) -> dict:
     lookups = [(c["input"]["corp_code"], c["input"].get("account_query"), c["evidence_rows"]) for s in r["steps"] for c in s["tool_calls"]
                if c["name"] == "get_financials" and not c["is_error"]]
     found = {corp for corp, _, rows in lookups if rows}
-    cited = [(c["corp_code"], item_of(c["account_id"])) for c in claims]
+    cited = [(c.get("corp_code"), item_of(c.get("account_id"))) for c in claims]            # 배포 전에 받아 둔 답에는 이 칸이 없다
     missing = [(corp, item_of(query or ITEMS["op_income"])) for corp, query, _ in lookups if corp not in found]
     looked = [(corp, item_of(query)) for corp, query, _ in lookups]
     drawn = {}
@@ -184,7 +184,8 @@ def show_submission(r: dict) -> None:
         return
     st.html(f'<div class="verdict"><span class="stamp {"stamp-pass" if passed else "stamp-open"}">{stamp}</span><span>{meaning}</span></div>')
     with st.expander(f"근거 {len(claims)}개" if claims else "사용량"):
-        lines = [f"**{CHECKS[c['status']]}** {plain_markdown(' '.join([c['text'], *(f'({p})' for p in c['problems'])]))}"
+        lines = [f"**{CHECKS[c['status']]}** "
+                 + plain_markdown(" ".join([c["text"], *(f"({p})" for p in [c.get("derivation"), *c["problems"]] if p)]))
                  + (f" [원문]({c['source_url']})" if c["source_url"] else "") for c in claims]
         lines += map(plain_markdown, check["notes"])
         if lines:
