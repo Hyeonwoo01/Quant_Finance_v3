@@ -17,4 +17,4 @@ page = st.navigation([st.Page("views/results.py", title="모델 성적", default
 page.run()
 st.divider()
 st.caption("모델 성적과 예측은 한국거래소 통계정보를 사용한 결과입니다. 재무와 공시는 금융감독원 전자공시시스템(DART) 자료입니다. "
-           "검증 기록이며 투자 권유가 아닙니다. [코드와 만든 과정](https://github.com/Hyeonwoo01/Quant_Finance_v3)")
+           "검증 기록이며 투자 권유가 아닙니다.")
