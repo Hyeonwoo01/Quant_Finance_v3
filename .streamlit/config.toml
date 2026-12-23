@@ -1,0 +1,32 @@
+# 화면(app/streamlit_app.py)의 설정. 저장소 루트에서 실행한다: streamlit run app/streamlit_app.py
+
+[browser]
+gatherUsageStats = false
+
+[client]
+showErrorDetails = "type"       # 방문자에게 오류의 자세한 내용(경로, 메시지)을 보이지 않는다
+toolbarMode = "viewer"
+
+[theme]
+font = "Pretendard Variable:https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.css"
+headingFontSizes = ["2.1rem", "1.4rem", "1.15rem"]
+headingFontWeights = [700, 600, 600]
+baseRadius = "4px"
+paddingTop = "2rem"
+paddingBottom = "3rem"
+
+[theme.light]
+primaryColor = "#1f6fd1"
+backgroundColor = "#ffffff"
+secondaryBackgroundColor = "#eff3f8"
+textColor = "#1a2740"
+borderColor = "#d6dee9"
+chartCategoricalColors = ["#1f6fd1", "#84b9f3"]
+
+[theme.dark]
+primaryColor = "#519ced"
+backgroundColor = "#172033"
+secondaryBackgroundColor = "#212c43"
+textColor = "#e6ebf4"
+borderColor = "#34425e"
+chartCategoricalColors = ["#519ced", "#2a66ad"]

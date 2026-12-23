@@ -204,6 +204,15 @@ Quant_Finance_v3/
 │   ├── verify.py                    # 주장별 근거 검증 VERIFIED / WARNING / ABSTAINED (14-2)
 │   └── eval/                        # 평가 세트와 실행기 (14-4)
 │
+├── app/                             # 화면 (Streamlit, 9절)
+│   ├── streamlit_app.py             # 시작 파일: 메뉴
+│   ├── views/                       # 모델 성적 · 이번 달 예측 · 회사별 실적과 공시 · AI에게 묻기
+│   ├── public_data.py               # data 브랜치의 공시·재무를 내려받아 분기 실적으로 정리
+│   ├── live_forecasts.py            # 비공개 저장소에서 가장 최근 예측 기록 읽기
+│   ├── shared.py · formatting.py    # 캐시·비밀번호, 금액과 증감 표현
+│   └── model_results.json           # 화면에 보이는 성적 (가이드의 기록과 같은지 테스트로 확인)
+├── .streamlit/config.toml           # 화면 글꼴과 색
+│
 ├── config/
 │   ├── segment_taxonomy.json        # 부문 레이블 → 산업 규칙
 │   └── macro_series.json            # 받을 품목·통계·시리즈 목록
@@ -328,6 +337,8 @@ QF_DATA_DIR=data python -m assistant.mcp_server
 
 Claude Code에 붙이려면 저장소 루트에서: `claude mcp add --transport stdio --env QF_DATA_DIR=$PWD/data quant-pit-data -- python -m assistant.mcp_server`
 
+화면에서 묻기: 9절의 "AI에게 묻기" 화면이 이 어시스턴트를 그대로 씁니다. 필요한 파일만 `data` 브랜치에서 내려받아 읽습니다.
+
 평가 (가이드 14-4): [`assistant/eval/golden.jsonl`](assistant/eval/golden.jsonl)의 질문 7개를 실제 모델로 돌려 답·보류 판단, 도구 선택, 근거 연결, 주장 VERIFIED 비율, 근거 없는 숫자 수를 잽니다.
 보류해야 맞는 질문(시세처럼 이용 조건상 막힌 데이터, 수집 시작 전 시점, 미래)도 들어 있습니다.
 질문마다 기준 시각이 고정돼 있어 데이터가 계속 쌓여도 결과가 재현됩니다. GitHub Actions [`assistant-eval`](.github/workflows/assistant-eval.yml)을 수동으로 실행하고, 공급자(anthropic·openai)를 고를 수 있습니다(API 비용 발생).
@@ -336,9 +347,35 @@ Claude Code에 붙이려면 저장소 루트에서: `claude mcp add --transport 
 
 ```bash
 python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt -r requirements-dev.txt
+pip install -r app/requirements.txt -r requirements-dev.txt     # 수집·어시스턴트·화면·테스트에 필요한 패키지 모두
 pytest -q
 ```
+
+### 화면
+
+```bash
+streamlit run app/streamlit_app.py
+```
+
+| 화면 | 보이는 것 | 여는 조건 |
+|---|---|---|
+| 모델 성적 | 질문별 판정, 연도별 순위 예측력, 새 모델의 합격 기준, 수익의 출처 | 누구나 |
+| 회사별 실적과 공시 | 분기·연간 실적(2015년부터, 분기는 2016년부터), 증자·자사주·잠정 실적 공시와 원문 링크 | 누구나 |
+| 이번 달 예측 | H1·H2가 매긴 종목 순위 | 비밀번호 |
+| AI에게 묻기 | 공시·재무·산업·거시 지표에 대한 답과 근거 (8절) | 비밀번호 |
+
+공시와 재무는 `data` 브랜치에서 바로 내려받으므로 서버나 데이터베이스가 따로 필요 없습니다. 종목별 순위는 한국거래소 시세로 계산한 결과라 공개하지 않습니다.
+
+[Streamlit Community Cloud](https://share.streamlit.io)에 올릴 때는 저장소 `Hyeonwoo01/Quant_Finance_v3`, 브랜치 `main`, 파일 `app/streamlit_app.py`, Python 3.13을 고릅니다.
+비밀번호로 여는 화면은 앱 설정의 Secrets에 아래 값을 넣어야 열립니다. 로컬에서는 `.streamlit/secrets.toml`에 적습니다(커밋되지 않음).
+
+| 이름 | 값 |
+|---|---|
+| `APP_PASSWORD` | 두 화면을 여는 비밀번호. 주소를 아는 누구나 넣어 볼 수 있으므로 길게 정한다 |
+| `FORECAST_TOKEN` | 이번 달 예측용. 비공개 저장소 하나만 고르고 Contents 읽기 전용으로 만든 GitHub fine-grained 토큰 |
+| `ANTHROPIC_API_KEY` 또는 `OPENAI_API_KEY` | AI에게 묻기용. 질문마다 API 비용이 들므로 이 앱 전용 키를 만들고 공급자 콘솔에서 사용 한도를 정한다. 둘 다 있으면 Claude를 쓴다 |
+
+### 수집
 
 로컬에서 수집을 돌려 보려면 `.env.example`을 `.env`로 복사해 키를 넣고(커밋하지 않음) 환경변수로 불러옵니다.
 

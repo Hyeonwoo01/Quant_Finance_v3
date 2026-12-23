@@ -1,0 +1,39 @@
+/* 한국어는 단어 중간에서 줄을 바꾸지 않는다 */
+.stApp, .stApp [data-testid] :is(h1, h2, h3, p, li, td, th) { word-break: keep-all; overflow-wrap: break-word; }
+
+/* 작은 회색 글 안의 링크는 색이 두 번 옅어져 읽기 어렵다. 글자색을 따르고 밑줄로만 구별한다. */
+.stApp [data-testid="stCaptionContainer"] a { color: inherit; }
+
+/* 질문과 판정 도장. 모델 성적과 AI 답의 근거 확인에 쓴다. 색은 밝은 화면, 어두운 화면 순서. */
+.findings { border-bottom: 1px solid light-dark(#d6dee9, #34425e); }
+.finding {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 5.5rem;
+  gap: 1.5rem;
+  align-items: center;
+  padding: 1.25rem 0;
+  border-top: 1px solid light-dark(#d6dee9, #34425e);
+}
+.finding h3 { margin: 0 0 0.4rem; padding: 0; font-size: 1.15rem; font-weight: 600; line-height: 1.4; }
+.finding p { margin: 0; line-height: 1.7; }
+.stamp {
+  justify-self: center;
+  display: grid;
+  place-items: center;
+  width: 4.75rem;
+  height: 4.75rem;
+  border: 3px solid currentColor;
+  border-radius: 50%;
+  outline: 1px solid currentColor;
+  outline-offset: -8px;
+  font-weight: 700;
+  transform: rotate(-9deg);
+}
+.stamp-pass { color: light-dark(#c4302b, #ff8f85); }
+.stamp-open { color: light-dark(#66738a, #9aa7bd); transform: none; border-style: dashed; outline: none; }
+.verdict { display: flex; gap: 0.9rem; align-items: center; margin: 0.25rem 0; line-height: 1.6; }
+.verdict .stamp { flex: none; width: 3.25rem; height: 3.25rem; font-size: 0.8rem; border-width: 2px; outline-offset: -6px; }
+@media (max-width: 480px) {
+  .finding { grid-template-columns: minmax(0, 1fr) 4rem; gap: 0.75rem; }
+  .stamp { width: 3.75rem; height: 3.75rem; font-size: 0.85rem; outline-offset: -7px; }
+}
