@@ -7,7 +7,9 @@ import streamlit as st
 HERE = Path(__file__).resolve().parent
 if str(HERE.parent) not in sys.path:           # Streamlit은 이 파일의 폴더만 찾으므로 저장소 루트를 더한다
     sys.path.insert(0, str(HERE.parent))
+from app.fresh_code import forget_old_code     # noqa: E402  (위에서 더한 경로가 있어야 찾는다)
 
+forget_old_code()
 st.set_page_config(page_title="한국 주식 순위 예측", page_icon=":material/leaderboard:")
 st.html(HERE / "style.css")
 page = st.navigation([st.Page("views/results.py", title="모델 성적", default=True),

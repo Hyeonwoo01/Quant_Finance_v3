@@ -17,7 +17,7 @@
   <img src="docs/images/results.png" width="49%" alt="모델 성적 화면. 순위를 맞히는 힘은 확인, 오를지 내릴지 맞히는 것은 아님, 비용을 뺀 수익은 미확인">
   <img src="docs/images/forecast.png" width="49%" alt="이번 달 예측 화면. 종목마다 두 모델이 매긴 순위가 적힌 표와 종목 찾기 칸. 종목 이름과 코드는 가림">
   <img src="docs/images/company.png" width="49%" alt="회사별 실적과 공시 화면. 삼성전자의 분기별 매출과 영업이익 막대그래프">
-  <img src="docs/images/chat.png" width="49%" alt="AI에게 묻기 화면. 질문 예시 세 개와 질문을 적는 칸">
+  <img src="docs/images/chat.png" width="49%" alt="AI에게 묻기 화면. 질문 예시 네 개와 질문을 적는 칸">
 </p>
 
 왼쪽 위부터 모델 성적, 이번 달 예측, 회사별 실적과 공시, AI에게 묻기 화면입니다 (2026-12-23). 이번 달 예측은 사이트의 실제 화면이고
@@ -29,8 +29,8 @@
 
 **AI에게 묻기**는 모아 둔 공시와 재무제표, 산업·거시 지표에서 답을 찾는 챗봇입니다. "삼성전자의 최근 분기 영업이익은?"처럼 물으면
 AI(Claude 또는 GPT)가 필요한 자료를 골라 읽고 답합니다. 답에 쓴 숫자는 프로그램이 원래 자료와 다시 맞춰 본 뒤 확인, 주의, 보류 가운데
-하나로 표시합니다. 자료로 답할 수 없는 질문은 보류하게 했고, 주가는 이용 조건 때문에 AI에 넣지 않습니다. 구조는
-[8절](#8-ai-어시스턴트-dart--mcp--agent)에 있습니다.
+하나로 표시합니다. 자료로 답할 수 없는 질문은 보류하게 했습니다. 주가는 이용 조건 때문에 AI에 보내지 않습니다. 주가를 물으면 AI는 종목과 기간만
+고르고, 프로그램이 종가와 그래프를 화면에 바로 띄웁니다. 구조는 [8절](#8-ai-어시스턴트-dart--mcp--agent)에 있습니다.
 
 > **English summary.** Live app (in Korean): <https://quantfinance-hyeonwooan.streamlit.app>. A research platform that adds US/global industry and macro data to Korean equity analysis and
 > tests, strictly point-in-time, whether that information actually improves forecasts, risk and valuation.
@@ -447,7 +447,7 @@ submit_answer (답 + 주장별 evidence_id) → assistant/verify.py → VERIFIED
 
 | 지키는 것 | 방법 |
 |---|---|
-| 이용 조건 | 계약이 **LLM 입력**을 허용한 데이터만 도구가 돌려준다. 한국 주식 시세(재배포 금지)와 XBRL 부문 숫자는 어떤 도구로도 나가지 않는다 |
+| 이용 조건 | 계약이 **LLM 입력**을 허용한 데이터만 도구가 돌려준다. 한국 주식 시세(재배포 금지)와 XBRL 부문 숫자는 어떤 도구로도 모델에 가지 않는다. 화면에서 주가를 물으면 모델은 종목과 기간만 고르고, 값은 화면에만 그린다([`app/private_prices.py`](app/private_prices.py)). 바깥 클라이언트에 여는 MCP 서버에는 이 도구가 없다 |
 | 미래 정보 차단 | 기준 시각은 사람이 정하고 Agent가 모든 도구 호출에 강제로 넣는다. 모델이 다른 시각을 넣으면 덮어쓰고 기록한다. 도구는 그 시각에 이용 가능했던 버전만 본다 |
 | 근거 연결 | 도구가 돌려주는 모든 값에 `evidence_id`(PIT revision)·출처 URL·가용 시각·계약 ID가 붙는다. 답의 숫자마다 근거를 달아 제출한다 |
 | 숫자 검증 | 값(억원·조원 등 표시 단위 환산)·단위·기간·분기/누적·연결/별도·지표 이름까지 근거 행과 대조한다. 근거 없는 숫자도 찾아낸다 |
@@ -498,13 +498,13 @@ streamlit run app/streamlit_app.py
 | 모델 성적 | 질문별 판정, 연도별 순위 예측력, 새 모델의 합격 기준, 수익의 출처 | 누구나 |
 | 회사별 실적과 공시 | 분기·연간 실적(2015년부터, 분기는 2016년부터), 증자·자사주·잠정 실적 공시와 원문 링크 | 누구나 |
 | 이번 달 예측 | H1·H2가 매긴 종목 순위 | 비밀번호 |
-| AI에게 묻기 | 공시·재무·산업·거시 지표에 대한 답과 근거 (8절) | 비밀번호 |
+| AI에게 묻기 | 공시·재무·산업·거시 지표에 대한 답과 근거 (8절), 종목의 종가와 그래프(한 번에 1년까지) | 비밀번호 |
 
 <img src="docs/images/yearly.png" width="60%" alt="모델 성적 화면의 연도별 순위 상관 막대그래프. 2016년부터 2026년 9월까지 모든 막대가 0보다 큼">
 
 모델 성적 화면의 연도별 예측력입니다. 0이면 제비뽑기와 같고, 클수록 순위를 잘 맞힌 것입니다.
 
-공시와 재무는 `data` 브랜치에서 바로 내려받으므로 서버나 데이터베이스가 따로 필요 없습니다. 종목별 순위는 한국거래소 시세로 계산한 결과라 공개하지 않습니다.
+공시와 재무는 `data` 브랜치에서 바로 내려받으므로 서버나 데이터베이스가 따로 필요 없습니다. 종목별 순위와 주가는 비공개 저장소에서 읽고, 비밀번호로 연 화면에만 보입니다.
 
 사이트는 [Streamlit Community Cloud](https://share.streamlit.io)에 올렸고, `main`이 바뀌면 따라 바뀝니다. 새로 올릴 때는 저장소 `Hyeonwoo01/Quant_Finance_v3`, 브랜치 `main`, 파일 `app/streamlit_app.py`, Python 3.13을 고릅니다.
 비밀번호로 여는 화면은 앱 설정의 Secrets에 아래 값을 넣어야 열립니다. 쓰지 않을 화면의 값은 빼도 됩니다. 로컬에서는 `.streamlit/secrets.toml`에 적습니다(커밋되지 않음).
@@ -512,7 +512,7 @@ streamlit run app/streamlit_app.py
 | 이름 | 값 |
 |---|---|
 | `APP_PASSWORD` | 두 화면을 여는 비밀번호. 주소를 아는 누구나 넣어 볼 수 있으므로 길게 정한다 |
-| `FORECAST_TOKEN` | 이번 달 예측용. 비공개 저장소 하나만 고르고 Contents 읽기 전용으로 만든 GitHub fine-grained 토큰 |
+| `FORECAST_TOKEN` | 이번 달 예측과 주가 그래프용. 비공개 저장소 하나만 고르고 Contents 읽기 전용으로 만든 GitHub fine-grained 토큰 |
 | `ANTHROPIC_API_KEY` 또는 `OPENAI_API_KEY` | AI에게 묻기용. 질문마다 API 비용이 들므로 이 앱 전용 키를 만들고 공급자 콘솔에서 사용 한도를 정한다. 둘 다 있으면 Claude를 쓴다 |
 
 ### 수집
