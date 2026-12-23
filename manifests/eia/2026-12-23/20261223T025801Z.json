@@ -1,0 +1,65 @@
+{
+  "code_version": "e997ca2e189b52ea93a12488073940ad25590e62",
+  "contract_id": "eia_v1",
+  "counts": {
+    "added": 0,
+    "series": 2,
+    "unchanged": 50
+  },
+  "errors": [],
+  "finished_at_utc": "2026-12-23T02:58:50.856306+00:00",
+  "permission": {
+    "approval_status": "approved_for_redistribution",
+    "attribution_required": true,
+    "license_url": "https://www.eia.gov/about/copyrights_reuse.php",
+    "permission_reference": "EIA Copyrights and Reuse + API Terms of Service, 2026-11-09 원문 확인"
+  },
+  "requests": [
+    {
+      "added": 0,
+      "http_status": 200,
+      "observations": 25,
+      "params": {
+        "api_key": "***",
+        "data[0]": "value",
+        "facets[series][]": "WCESTUS1",
+        "frequency": "weekly",
+        "length": "500",
+        "sort[0][column]": "period",
+        "sort[0][direction]": "desc",
+        "start": "2026-06-24"
+      },
+      "series": "WCESTUS1 미국 원유 재고 (전략비축유 제외)",
+      "sha256": "dcc3f3231d3ccf6589361c9fea65a06354720487df7a4dfb6b7a8e97f9ed395e"
+    },
+    {
+      "added": 0,
+      "http_status": 200,
+      "observations": 25,
+      "params": {
+        "api_key": "***",
+        "data[0]": "value",
+        "facets[series][]": "NW2_EPG0_SWO_R48_BCF",
+        "frequency": "weekly",
+        "length": "500",
+        "sort[0][column]": "period",
+        "sort[0][direction]": "desc",
+        "start": "2026-06-24"
+      },
+      "series": "NW2_EPG0_SWO_R48_BCF 미국 천연가스 저장량 (본토 48개 주)",
+      "sha256": "b99f02de9b3b6d9868ae0976587fff8e974841da02d64a3afac54d572f0d95e0"
+    }
+  ],
+  "run_id": "20261223T025801Z",
+  "schema_version": "manifest-1",
+  "source_id": "eia",
+  "started_at_utc": "2026-12-23T02:58:49.337775+00:00",
+  "status": "ok",
+  "target": {
+    "series": [
+      "WCESTUS1",
+      "NW2_EPG0_SWO_R48_BCF"
+    ]
+  },
+  "warnings": []
+}
