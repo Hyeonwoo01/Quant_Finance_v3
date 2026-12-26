@@ -1,0 +1,30 @@
+{
+  "code_version": "7aada2b310493f8b6891ee9562152a733d57542d",
+  "contract_id": "opendart_fnltt_v1",
+  "counts": {
+    "retries": 3,
+    "skipped_units": 1
+  },
+  "errors": [
+    "공시 목록에 빠진 부분이 있어 값을 묻지 않음 — 다음 실행에서 다시"
+  ],
+  "finished_at_utc": "2026-12-26T07:11:50.609364+00:00",
+  "permission": {
+    "approval_status": "approved_for_redistribution",
+    "attribution_required": true,
+    "license_url": "https://opendart.fss.or.kr/intro/terms.do",
+    "permission_reference": "OpenDART 이용약관(2020-01-21 시행) 2026-11-09 원문 검토 — DATA_SOURCES.md#opendart"
+  },
+  "requests": [],
+  "run_id": "20261226T065747Z-refresh",
+  "schema_version": "manifest-1",
+  "source_id": "opendart_fnltt",
+  "started_at_utc": "2026-12-26T06:57:47.268088+00:00",
+  "status": "failed",
+  "target": {
+    "end": "2026-12-25"
+  },
+  "warnings": [
+    "공시 목록 2026-11-08~2026-12-25: RequestFailed https://opendart.fss.or.kr/api/list.json {'crtfc_key': '***', 'bgn_de': '20261108', 'end_de': '20261225', 'page_no': '1', 'page_count': '100', 'sort': 'date', 'sort_mth': 'asc', 'pblntf_ty': 'A'}: 네트워크 오류 URLError, 5회 시도 후 실패 — 3번 시도 뒤 건너뜀 (다음 실행에서 다시)"
+  ]
+}
