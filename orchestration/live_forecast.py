@@ -9,8 +9,8 @@ Vault 이후의 새 검증 데이터다. Vault 사전 등록(docs/VAULT_PREREGIS
 H1 = ens(ridge+gbm), H2 = mlp, 시세 피처 price_v1, 타깃 RET_21D (D 시가 진입, D+21세션 시가 청산).
 
 - 판단 시각은 D 08:30 KST이고 그때 쓸 수 있는 시세는 D−2 종가까지다 (백테스트와 같은 가용 시각 규칙).
-  그래서 D−1 오후부터 계산할 수 있다. GitHub 예약 실행이 몇 시간씩 늦어서 D−1 저녁~D 새벽에 여러 번 시도하고,
-  처음 성공한 한 번만 기록한다 (이미 기록이 있으면 건너뜀).
+  그 종가를 받을 수 있는 D−1 13:00 KST부터 차례로 본다. GitHub 예약 실행이 몇 시간씩 늦어서 D 새벽까지 여러 번
+  시도하고, 처음 성공한 한 번만 기록한다 (이미 기록이 있으면 건너뜀).
 - **소급 기록 금지:** D 09:00(장 시작) 뒤에는 장부가 기록을 거부한다. 그 달은 빠진 달로 남는다.
 - **오래된 데이터로 몰래 예측하지 않는다:** 유니버스의 90% 이상이 D−2 종가를 갖고 있지 않으면 (아직 수집 전)
   기록하지 않고 다음 시도로 넘긴다.
@@ -31,6 +31,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from collectors.fsc_krx import provider_available_at
 from core.calendar_align import KR_VENUE, calendar, kr_decision_cutoff
 from engines.prediction_engine import combine, fit_predict
 from evaluation.experiment_registry import data_snapshot_id, list_hash
@@ -53,12 +54,14 @@ TOP = 0.1
 
 
 def next_decision(now_utc: datetime) -> tuple:
-    """(D, D가 그달 첫 거래일인가). D = 지금 이후 처음 시작하는(09:00 KST) KRX 세션."""
+    """(D, 지금 D를 예측할 차례인가). D = 지금 이후 처음 시작하는(09:00 KST) KRX 세션.
+    차례 = D가 그달 첫 거래일이고, 판단에 쓸 D−2 종가를 받을 수 있는 시각(D−1 13:00 KST)이 지났다.
+    그 전에는 수집기도 그 종가를 받지 않으므로, 예약이 늦어 D−1 오전에 돈 실행이 시도하면 늘 실패한다."""
     start = session_start_after(now_utc)                          # 다음 세션 09:00 KST (UTC)
     d = pd.Timestamp(start).tz_convert(KST).date()
     cal = calendar(KR_VENUE)
     prev = cal.previous_session(pd.Timestamp(d)).date()
-    return d, prev.month != d.month
+    return d, prev.month != d.month and now_utc >= provider_available_at(two_sessions_before(d))
 
 
 def two_sessions_before(d: date) -> date:
@@ -128,9 +131,9 @@ def _records(d: date, te: pd.DataFrame, cache: dict, created: datetime, snapshot
 def forecast(data_dir, now_utc: datetime = None, *, loader=load_price_panel, log=print,
              clock=lambda: datetime.now(timezone.utc)) -> dict:
     now_utc = now_utc or clock()
-    d, first = next_decision(now_utc)
-    if not first:
-        log(f"다음 세션 {d}은 그달 첫 거래일이 아님 — 건너뜀")
+    d, due = next_decision(now_utc)
+    if not due:
+        log(f"다음 세션 {d}을 예측할 차례가 아님 (그달 첫 거래일만, D−2 종가를 받을 수 있는 D−1 13:00 KST부터) — 건너뜀")
         return {"status": "not_due", "decision": str(d)}
     open_utc = session_start_after(now_utc)                      # D 09:00 KST
     if clock() >= open_utc:
@@ -285,8 +288,8 @@ def main(argv=None) -> int:
         dry_run(args.data_dir, date.fromisoformat(args.dry_run))
         return 0
     if args.check:
-        d, first = next_decision(datetime.now(timezone.utc))
-        print(f"due={'true' if first else 'false'}")
+        d, due = next_decision(datetime.now(timezone.utc))
+        print(f"due={'true' if due else 'false'}")
         print(f"decision={d}")
         return 0
     if args.forecast:
