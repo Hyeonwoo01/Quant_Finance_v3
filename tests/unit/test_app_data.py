@@ -15,6 +15,7 @@ from collectors.base_client import RequestFailed
 from core.data_contracts import PermissionDenied
 from core.source_registry import default_registry
 from evaluation.forecast_audit import ForecastLedger, ForecastRecord
+from evaluation.live_judgement import MODEL_ID as H3
 from feature_store.change_features import earnings_at, prepare_reports
 from feature_store.fundamental_features import load_fin_hist
 from orchestration.dart_history import daily_file
@@ -243,7 +244,7 @@ def test_only_the_latest_decision_is_ranked(tmp_path):
         record(1, h1, "005930", 1.0), record(1, h2, "005930", 1.0),
         *(record(2, m, c, p) for m, pcts in ((h1, (0.5, 1.0, 0.25)), (h2, (1.0, 0.25, 0.5)))
           for c, p in zip(("005930", "005935", "000010"), pcts)),
-        record(2, "other_model", "005930", 0.1)])
+        record(3, H3, "005930", 0.1)])                                                       # H3만 기록된 날로 넘어가지 않는다
     client = FakeClient({p.name: p.read_bytes() for p in (tmp_path / "forecast_audit/forecasts").iterdir()})
     f = live_forecasts.load("token", datetime(2026, 12, 23), client)
     assert f["decision"] == date(2026, 12, 2) and f"{f['recorded_at']:%m-%d %H:%M}" == "12-01 21:30"
