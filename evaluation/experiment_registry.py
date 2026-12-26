@@ -34,7 +34,7 @@ def data_snapshot_id(data_dir, series=("krx_openapi_daily", "krx_openapi_base", 
     h = hashlib.sha256()
     for s in series:
         d = Path(data_dir) / "pit_versions" / s
-        for p in sorted(d.glob("*.parquet")) if d.exists() else []:
+        for p in sorted([*d.glob("*.parquet"), *d.glob("*.jsonl")]) if d.exists() else []:
             h.update(f"{s}/{p.name}:{p.stat().st_size}\n".encode())
     return h.hexdigest()[:16]
 

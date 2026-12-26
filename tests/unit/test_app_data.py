@@ -1,5 +1,6 @@
 """화면이 쓰는 자료와 표현 (app/). 파일은 실제 저장 코드로 만들고(tests/fixtures/app_files.py) 네트워크는 쓰지 않는다."""
 import json
+from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -12,11 +13,13 @@ from app.company_results import chart
 from app.formatting import change, money, pairs_right, plain_markdown
 from collectors.base_client import RequestFailed
 from core.data_contracts import PermissionDenied
+from core.source_registry import default_registry
 from evaluation.forecast_audit import ForecastLedger, ForecastRecord
 from feature_store.change_features import earnings_at, prepare_reports
 from feature_store.fundamental_features import load_fin_hist
+from orchestration.dart_history import daily_file
 from orchestration.live_forecast import MODELS
-from storage.pit_store import record_to_json, write_parquet
+from storage.pit_store import PITFileStore, record_to_json, write_parquet
 from storage.visibility import PRIVATE_MARKER
 from tests.fixtures.app_files import DARA, GANA, FakeClient, build, report, statement
 
@@ -90,6 +93,24 @@ def test_past_and_daily_files_make_one_quarterly_table(files):
     assert events["date"].iloc[0] == date(2026, 10, 15)
     kinds = dict(zip(filings["name"], filings["kind"]))
     assert kinds == {"[기재정정]주요사항보고서(유상증자결정)": "유상증자", "최대주주변경": ""}
+
+
+def test_reports_collected_daily_are_shown_and_the_latest_version_wins(files, tmp_path, monkeypatch):
+    """매일 갱신이 받은 달 파일도 읽는다. 재무제표를 매일 모으지 않는 코스닥 회사의 최근 분기는 여기에만 있다."""
+    first, fixed = (report(DARA, 2026, "11014", amount, 90)[0] for amount in (30, 33))
+    later = datetime(2027, 1, 5, tzinfo=timezone.utc)
+    fixed = replace(fixed, revision_id="fixed", supersedes_revision_id=first.revision_id, ingested_at_utc=later, available_at_utc=later)
+    old = replace(report(GANA, 2026, "11012", 118, 223)[0], revision_id="gana", ingested_at_utc=later, available_at_utc=later)
+    PITFileStore(tmp_path, default_registry(), partitions={P.SERIES_FIN_HIST: daily_file}).append([first, fixed, old])
+    names = [f"{P.SERIES_FIN_HIST}/daily-{m}.jsonl" for m in ("2026-11", "2027-01")]                  # 12월은 새 보고서가 없었음
+    files.files |= {n: (tmp_path / "pit_versions" / n).read_bytes() for n in names}
+    monkeypatch.setattr(P, "FIN_DAILY_FROM", "2026-11")
+    fin = P.load_financials(datetime(2027, 1, 20, tzinfo=timezone.utc))
+    q = P.quarterly(fin[fin["corp"] == DARA])
+    assert [str(p) for p in q.index] == ["2026Q3"] and (q["revenue"] / EOK).tolist() == [33]          # 정정한 값
+    assert (P.quarterly(fin[fin["corp"] == GANA])["revenue"] / EOK).iloc[-1] == 118                   # 연도 파일의 값보다 나중에 받은 값
+    asked = [n for n in files.asked if "daily-" in n]
+    assert sorted(asked) == [f"{P.SERIES_FIN_HIST}/daily-{m}.jsonl" for m in ("2026-11", "2026-12", "2027-01")]
 
 
 def test_fourth_quarter_is_left_blank_when_reports_do_not_match():

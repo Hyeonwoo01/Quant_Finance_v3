@@ -27,8 +27,8 @@ from collectors.opendart_history import (SERIES_FIN_HIST, SERIES_REPORT_INDEX, f
 from core.repro import code_version
 from core.source_registry import OPENDART_FINANCIALS, OPENDART_LIST, default_registry
 from storage.manifests import BatchManifest
-from storage.pit_store import PITFileStore, by_period_month
-from storage.raw_store import RawStore
+from storage.pit_store import AppendResult, PITFileStore, by_period_month
+from storage.raw_store import RawStore, sha256_hex
 
 KST = ZoneInfo("Asia/Seoul")
 HISTORY_SERIES = (SERIES_REPORT_INDEX, SERIES_FIN_HIST)
@@ -39,7 +39,15 @@ FIRST_VALUE_YEAR = 2015                # 다중회사 주요계정 API가 주는
 SCAN_STATE = "state/dart_history_scan.json"
 
 
+def daily_file(rec) -> str:
+    """매일 갱신(orchestration/dart_refresh.py)이 쓰는 파일: 받은 달마다 하나. 숫자로 시작하는 연도·분기 파일보다 이름이
+    뒤라서, 원본이 연도 파일에 있어도 정정본보다 먼저 읽힌다."""
+    return f"daily-{rec.ingested_at_utc:%Y-%m}"
+
+
 class HistoryRun:
+    refreshing = False                 # 매일 갱신이면 처음부터 매일 파일에 쓴다
+
     def __init__(self, client, data_dir, *, now=lambda: datetime.now(timezone.utc), version=None, log=print,
                  sleep=None, retry_wait: float = RETRY_WAIT):
         import time as _time
@@ -50,6 +58,37 @@ class HistoryRun:
         self.raw = RawStore(self.data_dir, self.registry)
         self.pit = PITFileStore(self.data_dir, self.registry, partitions={s: by_period_month for s in HISTORY_SERIES},
                                 parquet_series=HISTORY_SERIES)
+        self.daily = PITFileStore(self.data_dir, self.registry, partitions={s: daily_file for s in HISTORY_SERIES})
+
+    def _daily_parts(self, series_id: str) -> list:
+        return [(series_id, p.stem) for p in (self.data_dir / "pit_versions" / series_id).glob("daily-*.jsonl")]
+
+    def _save(self, recs: list, store) -> AppendResult:
+        """매일 갱신이 시작된 뒤에는 한꺼번에 채우는 실행도 매일 파일에 쓴다. 연도 파일에 넣으면 매일 파일에 있는
+        원본보다 정정본이 먼저 읽힌다."""
+        if not recs:
+            return AppendResult(0, 0)
+        started = self.refreshing or self._daily_parts(recs[0].series_id)
+        return (self.daily if started else self.pit).append(recs, store=store)
+
+    def _stored_values(self, year: int):
+        """그 사업연도의 저장된 값 (연도 파일의 분할 기준은 관측 시작 월인 1월)."""
+        store = self.pit.load(parts=[(SERIES_FIN_HIST, f"{year}-01")])
+        for rec in self.pit.iter_records(parts=self._daily_parts(SERIES_FIN_HIST)):
+            if rec.observation_period_start.year == year:        # 매일 파일에는 여러 해가 섞여 있다
+                store.append(rec)
+        return store
+
+    def _save_values(self, r, year: int, code: str, changes: dict, store, m: BatchManifest) -> tuple:
+        """주요계정 응답 하나에서 새로 나온 값을 저장한다. 새 값이 없으면 원본도 남기지 않는다 (매일 다시 묻는 보고서가 많다).
+        반환: (응답에 든 회사, 저장한 건수, fin_records의 건수)"""
+        vals = fin_values(r.rows)
+        recs, counts = fin_records(vals, year, code, period_end_of(year, code), changes, contract_id=OPENDART_FINANCIALS.contract_id,
+                                   raw_sha=sha256_hex(r.response.body), ingested_at_utc=self.now(), latest=store.latest)
+        if recs:
+            self.raw.put(contract_id=OPENDART_FINANCIALS.contract_id, source_id=OPENDART_FINANCIALS.source_id,
+                         response=r.response, request_id=m.run_id)
+        return vals, self._save(recs, store).added, counts
 
     def _retry(self, what: str, fn, m: BatchManifest):
         """일시 오류는 다시 시도하고, 그래도 안 되면 None (그 단위만 건너뛰고 경고). 인증·한도 오류는 그대로 올린다."""
@@ -72,14 +111,16 @@ class HistoryRun:
 
     def scan(self, start: date, end: date, m: BatchManifest) -> list:
         rows, counts = [], Counter()
+        store = self.pit.load([SERIES_REPORT_INDEX])
         for bgn, fin in windows(start, end):
             got_pages = self._retry(f"공시 목록 {bgn}~{fin}",
                                     lambda: self.client.list_filings(bgn, fin, None, pblntf_ty="A"), m)
             if got_pages is None:
                 continue
             pages, problem = got_pages
-            if problem:
+            if problem:                                          # 쪽이 모자라면 이 기간은 다 훑은 것이 아니다
                 m.warnings.append(problem)
+                m.count("skipped_units")
             for p in pages:
                 if not p.rows:
                     continue
@@ -88,9 +129,8 @@ class HistoryRun:
                 got, c = report_rows(p.rows, keep_unlisted=True)
                 counts.update(c)
                 recs = index_records(got, contract_id=OPENDART_LIST.contract_id, raw_sha=ref.sha256,
-                                     ingested_at_utc=self.now(), latest=lambda k: None)
-                res = self.pit.append(recs)
-                m.count("index_added", res.added)
+                                     ingested_at_utc=self.now(), latest=store.latest)
+                m.count("index_added", self._save(recs, store).added)
                 rows += got
             m.count("list_windows")
         for k, v in counts.items():
@@ -116,15 +156,14 @@ class HistoryRun:
         for r, sha in uniq.values():
             recs += index_records([r], contract_id=OPENDART_LIST.contract_id, raw_sha=sha,
                                   ingested_at_utc=self.now(), latest=store.latest)
-        res = self.pit.append(recs, store=store)
+        res = self._save(recs, store)
         m.count("raw_pages", pages)
         m.count("index_added_from_raw", res.added)
         self.log(f"원본 {pages}페이지에서 정기보고서 {len(uniq):,}건, 목록에 새로 더함 {res.added:,}건")
         return res.added
 
-    def fetch_values(self, rows: list, m: BatchManifest, *, only_missing: bool = False) -> None:
-        """only_missing: 이미 저장된 (회사, 연도, 보고서)는 다시 묻지 않는다 (건너뛴 묶음만 채울 때).
-        이 경우 이미 있는 값의 정정은 확인하지 않으므로, 정정 반영은 전체 실행으로 한다."""
+    def fetch_values(self, rows: list, m: BatchManifest, *, enough=None) -> None:
+        """rows에 든 보고서의 값을 묻는다. enough(보고서 키, 저장된 레코드)가 참인 보고서는 다시 묻지 않는다 (기본: 모두 묻는다)."""
         changes = last_change(rows)
         keys = {r.key for r in rows}
         by_period: dict[tuple, list] = {}
@@ -137,14 +176,13 @@ class HistoryRun:
         for (year, code), corps in sorted(by_period.items()):
             corps = sorted(set(corps))
             period_end = period_end_of(year, code)
-            if year not in stores:                                                   # 분할: 관측 시작(1월 1일) 월
-                stores = {year: self.pit.load(parts=[(SERIES_FIN_HIST, f"{year}-01")])}
+            if year not in stores:
+                stores = {year: self._stored_values(year)}
             store = stores[year]
-            if only_missing:
-                have = [c for c in corps if store.latest((c, SERIES_FIN_HIST, f"fin|{code}", date(year, 1, 1),
-                                                          period_end, None)) is not None]
-                m.count("value_already_stored", len(have))
-                corps = sorted(set(corps) - set(have))
+            if enough:
+                have = {c: store.latest((c, SERIES_FIN_HIST, f"fin|{code}", date(year, 1, 1), period_end, None)) for c in corps}
+                corps = [c for c in corps if have[c] is None or not enough((c, year, code), have[c])]
+                m.count("value_already_stored", len(have) - len(corps))
             for i in range(0, len(corps), 100):
                 batch = corps[i:i + 100]
                 r = self._retry(f"주요계정 {year} {code} {i // 100 + 1}번째 묶음",
@@ -155,31 +193,30 @@ class HistoryRun:
                 if not r.rows:
                     m.count("value_empty_batches")
                     continue
-                ref = self.raw.put(contract_id=OPENDART_FINANCIALS.contract_id, source_id=OPENDART_FINANCIALS.source_id,
-                                   response=r.response, request_id=m.run_id)
-                vals = fin_values(r.rows)
+                vals, added, c = self._save_values(r, year, code, changes, store, m)
                 m.count("companies_returned", len(vals))
                 m.count("companies_missing", len(set(batch) - set(vals)))
-                recs, c = fin_records(vals, year, code, period_end, changes, contract_id=OPENDART_FINANCIALS.contract_id,
-                                      raw_sha=ref.sha256, ingested_at_utc=self.now(), latest=store.latest)
-                res = self.pit.append(recs, store=store)
-                m.count("fin_added", res.added)
+                m.count("fin_added", added)
                 for k, v in c.items():
                     if v:
                         m.count(f"fin_{k}", v)
             self.log(f"  {year} {code}: 회사 {len(corps)}개")
 
-    def _state_path(self) -> Path:
-        return self.data_dir / SCAN_STATE
+    def state(self) -> Optional[dict]:
+        """빠짐없이 훑은 목록의 기간(start·end)과, 매일 갱신이 값까지 다 물은 날(valued_end). 훑은 적이 없으면 None."""
+        p = self.data_dir / SCAN_STATE
+        return json.loads(p.read_text()) if p.exists() else None
+
+    def save_state(self, **changes) -> None:
+        p = self.data_dir / SCAN_STATE
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps({**(self.state() or {}), **changes}, indent=1) + "\n")
 
     def rows_from_index(self, start: date, end: date, m: BatchManifest) -> Optional[list]:
         """이전 실행이 빠짐없이 끝낸 목록 훑기(상태 파일)가 start부터 덮으면, 저장된 목록에서 정기보고서 행을
         다시 만든다 (끝은 훑은 날까지로 줄인다). start를 덮지 못하면 None (목록을 다시 훑어야 한다)."""
-        p = self._state_path()
-        if not p.exists():
-            return None
-        st = json.loads(p.read_text())
-        if date.fromisoformat(st["start"]) > start:
+        st = self.state()
+        if st is None or date.fromisoformat(st["start"]) > start:
             return None
         if date.fromisoformat(st["end"]) < end:                # 훑은 날까지만 쓴다 (그 뒤 접수분은 매일 수집이 맡는다)
             end = date.fromisoformat(st["end"])
@@ -206,7 +243,7 @@ class HistoryRun:
             if limit is not None and asked >= limit:
                 break
             if year not in stores:
-                stores = {year: self.pit.load(parts=[(SERIES_FIN_HIST, f"{year}-01")])}
+                stores = {year: self._stored_values(year)}
             store = stores[year]
             period_end = period_end_of(year, code)
             if store.latest((corp, SERIES_FIN_HIST, f"fin|{code}", date(year, 1, 1), period_end, None)) is not None:
@@ -217,13 +254,8 @@ class HistoryRun:
             if r is None or not r.rows:
                 m.count("single_empty")
                 continue
-            ref = self.raw.put(contract_id=OPENDART_FINANCIALS.contract_id, source_id=OPENDART_FINANCIALS.source_id,
-                               response=r.response, request_id=m.run_id)
-            vals = fin_values(r.rows)
-            recs, c = fin_records(vals, year, code, period_end, changes, contract_id=OPENDART_FINANCIALS.contract_id,
-                                  raw_sha=ref.sha256, ingested_at_utc=self.now(), latest=store.latest)
-            res = self.pit.append(recs, store=store)
-            m.count("single_fin_added", res.added)
+            _, added, c = self._save_values(r, year, code, changes, store, m)
+            m.count("single_fin_added", added)
             if c.get("no_accounts"):
                 m.count("single_no_accounts", c["no_accounts"])
         self.log(f"단일회사 주요계정으로 다시 물음 {asked:,}건: 값 받음 {m.counts.get('single_fin_added', 0):,}, "
@@ -245,10 +277,7 @@ class HistoryRun:
                 if rows is None:
                     rows = self.scan(start, end, m)
                     if not m.counts.get("skipped_units"):
-                        self._state_path().parent.mkdir(parents=True, exist_ok=True)
-                        self._state_path().write_text(json.dumps(
-                            {"start": str(start), "end": str(end), "completed_at_utc": self.now().isoformat(),
-                             "rows": len(rows)}, indent=1) + "\n")
+                        self.save_state(start=str(start), end=str(end), completed_at_utc=self.now().isoformat(), rows=len(rows))
                 years = Counter(r.key[1] for r in rows)
                 self.log(f"정기보고서 {len(rows):,}건 (연도별 {dict(sorted(years.items()))})")
                 if m.counts.get("skipped_units"):
@@ -256,8 +285,8 @@ class HistoryRun:
                     m.errors.append("공시 목록에 빠진 기간이 있어 값 받기를 하지 않음 (가용 시각이 이르게 잡힐 위험) — 다시 실행")
                 elif single:
                     self.fill_single(rows, m, limit=single_limit, years=single_years)
-                else:
-                    self.fetch_values(rows, m, only_missing=only_missing)
+                else:                                            # only_missing: 저장된 값의 정정은 확인하지 않는다
+                    self.fetch_values(rows, m, enough=(lambda key, rec: True) if only_missing else None)
         except BudgetExhausted as e:
             m.warnings.append(f"{e} — 나머지는 다음 실행으로")
         except (OpenDartError, CollectorError) as e:

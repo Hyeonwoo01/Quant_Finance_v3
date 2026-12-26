@@ -28,7 +28,8 @@ from feature_store.fundamental_features import SCALE_JUMP
 DATA_URL = "https://raw.githubusercontent.com/Hyeonwoo01/Quant_Finance_v3/data/pit_versions"
 FILING_URL = "https://dart.fss.or.kr/dsaf001/main.do?rcpNo="
 KST = ZoneInfo("Asia/Seoul")
-FIN_YEARS = range(2015, 2027)
+FIN_YEARS = range(2015, 2027)                   # 과거 재무를 한꺼번에 받은 사업연도. 그 뒤 새 보고서는 매일 파일에만 들어온다
+FIN_DAILY_FROM = "2026-12"                      # 매일 갱신(orchestration/dart_refresh.py)을 시작한 달
 ITEMS = {"revenue": "매출", "op_income": "영업이익", "net_income": "순이익"}
 ACCOUNT_IDS = {"ifrs-full_Revenue": "revenue", "dart_OperatingIncomeLoss": "op_income", "ifrs-full_ProfitLoss": "net_income",
                "ifrs-full_ProfitLossFromOperatingActivities": "op_income",         # 금융회사의 영업이익. 앞의 계정과 함께 쓰는 회사는 없다
@@ -120,13 +121,17 @@ def read_companies(files: dict) -> pd.DataFrame:
     return df.sort_values(["name", "code"], ignore_index=True)
 
 
-def read_financials(files: dict) -> pd.DataFrame:
-    """보고서마다 한 행: corp, year, quarter, fs_div(연결 CFS·별도 OFS), rcept_no, assets, 항목(분기 금액)과 항목_cum(누적)."""
+def read_financials(files: dict, daily: dict = None) -> pd.DataFrame:
+    """보고서마다 한 행: corp, year, quarter, fs_div(연결 CFS·별도 OFS), rcept_no, assets, 항목(분기 금액)과 항목_cum(누적).
+    files는 한꺼번에 받은 연도 파일, daily는 그 뒤 매일 받은 달 파일이다. 같은 보고서가 여럿이면 나중에 받은 값을 쓴다."""
+    rows = [(corp, metric, json.loads(value), attributes, end.year) for corp, metric, value, attributes, end, _ in _parquet_rows(files)]
+    rows += [(r["entity_id"], r["metric_id"], r["value"], r["attributes"], int(r["observation_period_end"][:4]))
+             for r in _jsonl_rows(daily or {})]
     out = []
-    for corp, metric, value, attributes, end, _ in _parquet_rows(files):
-        v, rcept_no = json.loads(json.loads(value)), json.loads(attributes)["api_rcept_no"]
+    for corp, metric, value, attributes, year in rows:
+        v, rcept_no = json.loads(value), json.loads(attributes)["api_rcept_no"]
         a = v["accounts"]
-        out.append((corp, end.year, QUARTERS[metric.split("|")[-1]], v.get("fs_div"), rcept_no, a.get("assets", {}).get("amt"),
+        out.append((corp, year, QUARTERS[metric.split("|")[-1]], v.get("fs_div"), rcept_no, a.get("assets", {}).get("amt"),
                     *(a.get(k, {}).get(s) for k in ITEMS for s in ("amt", "cum"))))
     df = pd.DataFrame(out, columns=REPORT_COLUMNS).astype(dict.fromkeys(REPORT_COLUMNS[5:], float))
     for k in ITEMS:                                               # 1분기는 분기 금액이 곧 누적이다 (누적 칸을 비운 보고서가 있다)
@@ -235,9 +240,10 @@ def months(first: str, last: str) -> list:
     return [str(m) for m in pd.period_range(first, last, freq="M")]
 
 
-def load_financials() -> pd.DataFrame:
-    """모든 회사의 과거 정기보고서 (한 번 모은 자료)."""
-    return read_financials(download([f"{SERIES_FIN_HIST}/{y}-01.parquet" for y in FIN_YEARS]))
+def load_financials(now: datetime = None) -> pd.DataFrame:
+    """모든 회사의 정기보고서. 새로 들어온 보고서가 없는 달은 매일 파일이 없다."""
+    daily = [f"{SERIES_FIN_HIST}/daily-{m}.jsonl" for m in months(FIN_DAILY_FROM, f"{now or datetime.now(KST):%Y-%m}")]
+    return read_financials(download([f"{SERIES_FIN_HIST}/{y}-01.parquet" for y in FIN_YEARS]), download(daily, optional=frozenset(daily)))
 
 
 def load_events() -> pd.DataFrame:

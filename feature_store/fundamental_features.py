@@ -23,14 +23,14 @@
 시가총액은 시세 피처 행(판단에 쓰는 마지막 시세, 지금 규칙이면 D−2)의 값을 쓴다.
 """
 import json
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
 from collectors.opendart_history import SERIES_FIN_HIST
 from core.availability import backtest_available_at
-from storage.pit_store import read_parquet
+from core.source_registry import default_registry
+from storage.pit_store import PITFileStore
 
 FUND_FEATURES = ("bm", "ep", "sp", "op_margin", "roe", "leverage", "rev_growth", "ni_growth", "fin_age")
 FUND_VERSION = "fund_v1"
@@ -43,23 +43,21 @@ def load_fin_hist(public_dir, links: dict = None) -> pd.DataFrame:
     """dart_fin_hist → 보고서(버전)마다 한 행: stock_code, bsns_year, reprt_code, bt_available_at, 계정 값.
     links: 상장폐지 회사의 {고유번호: 과거 종목코드} (feature_store/corp_links.py, 비공개). 종목코드가 빈 행에만 쓴다."""
     links = links or {}
-    d = Path(public_dir) / "pit_versions" / SERIES_FIN_HIST
     rows = []
-    for p in sorted(d.glob("*.parquet")) if d.exists() else []:
-        for r in read_parquet(p):
-            if str(getattr(r.quality_status, "value", r.quality_status)) != "valid":
-                continue
-            attrs = json.loads(r.attributes or "{}")
-            v = json.loads(r.value)
-            reprt_code = r.metric_id.split("|")[-1]              # "fin|11011" → 11011 (사업보고서)
-            code = attrs.get("stock_code", "") or links.get(r.entity_id, "")
-            row = {"corp_code": r.entity_id, "stock_code": code, "linked": not attrs.get("stock_code") and bool(code),
-                   "bsns_year": r.observation_period_start.year, "fs_div": v.get("fs_div"),
-                   "reprt_code": reprt_code, "bt_available_at": pd.Timestamp(backtest_available_at(r))}
-            for k, a in v["accounts"].items():
-                row[f"{k}_amt"], row[f"{k}_cum"], row[f"{k}_prev_cum"] = a.get("amt"), a.get("cum"), a.get("prev_cum")
-                row[f"{k}_prev"] = a.get("prev")
-            rows.append(row)
+    for r in PITFileStore(public_dir, default_registry(), parquet_series=(SERIES_FIN_HIST,)).iter_records([SERIES_FIN_HIST]):
+        if str(getattr(r.quality_status, "value", r.quality_status)) != "valid":
+            continue
+        attrs = json.loads(r.attributes or "{}")
+        v = json.loads(r.value)
+        reprt_code = r.metric_id.split("|")[-1]                  # "fin|11011" → 11011 (사업보고서)
+        code = attrs.get("stock_code", "") or links.get(r.entity_id, "")
+        row = {"corp_code": r.entity_id, "stock_code": code, "linked": not attrs.get("stock_code") and bool(code),
+               "bsns_year": r.observation_period_start.year, "fs_div": v.get("fs_div"),
+               "reprt_code": reprt_code, "bt_available_at": pd.Timestamp(backtest_available_at(r))}
+        for k, a in v["accounts"].items():
+            row[f"{k}_amt"], row[f"{k}_cum"], row[f"{k}_prev_cum"] = a.get("amt"), a.get("cum"), a.get("prev_cum")
+            row[f"{k}_prev"] = a.get("prev")
+        rows.append(row)
     df = pd.DataFrame(rows)
     if df.empty:
         return df
