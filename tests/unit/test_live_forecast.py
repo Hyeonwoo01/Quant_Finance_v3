@@ -6,6 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from collectors.fsc_krx import provider_available_at
 from core.calendar_align import kr_decision_cutoff
 from evaluation import factor_neutral as F
 from evaluation.forecast_audit import ForecastLedger, ForecastRecord
@@ -13,7 +14,7 @@ from evaluation.portfolio_eval import outcome_return
 from evaluation.targets import build_targets
 from feature_store.price_features import row_features
 from orchestration import live_forecast as lf
-from orchestration.krx_daily import sessions_between
+from orchestration.krx_daily import published_sessions, sessions_between
 from storage.visibility import PRIVATE_MARKER
 from tests.unit.test_walkforward import synth_panel
 
@@ -29,6 +30,31 @@ def test_next_decision_is_first_session_of_month():
     assert lf.next_decision(datetime(2020, 10, 30, 12, tzinfo=UTC)) == (date(2020, 11, 2), True)   # 금요일 밤 KST
     assert lf.next_decision(datetime(2020, 11, 2, 1, tzinfo=UTC)) == (date(2020, 11, 3), False)    # 장 시작 뒤
     assert lf.two_sessions_before(date(2020, 11, 2)) == date(2020, 10, 29)
+
+
+def test_due_starts_when_the_close_it_needs_can_be_collected(monkeypatch, capsys):
+    """예약이 늦어 D−1 오전에 돌면 수집기도 D−2 종가를 받지 않는다. 그때 시도하면 늘 실패하므로, 차례는 수집기가 그 종가를 받기 시작할 때부터다."""
+    days = sessions_between(date(2025, 12, 1), date(2027, 1, 10))
+    firsts = [d for prev, d in zip(days, days[1:]) if prev.month != d.month]
+    assert len(firsts) == 13 and firsts[-1] == date(2027, 1, 4)
+    for d in firsts:
+        need = lf.two_sessions_before(d)
+        ready = provider_available_at(need)
+        early = ready - timedelta(minutes=1)
+        assert lf.next_decision(early) == (d, False) and published_sessions(early, 1) < [need]
+        assert lf.next_decision(ready) == (d, True) and published_sessions(ready, 1) == [need]
+        assert lf.next_decision(kr_decision_cutoff(d).to_pydatetime()) == (d, True)          # D 08:30까지 이어진다
+
+    def check(*at):
+        class Clock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return datetime(*at, tzinfo=UTC)
+        monkeypatch.setattr(lf, "datetime", Clock)
+        assert lf.main(["--check"]) == 0
+        return capsys.readouterr().out
+    assert check(2026, 12, 30, 1, 45) == "due=false\ndecision=2027-01-04\n"                 # 12-30 10:45 KST (12-29 종가 전)
+    assert check(2026, 12, 30, 15, 5) == "due=true\ndecision=2027-01-04\n"
 
 
 def test_forecast_records_once_before_open_and_settles(tmp_path):
@@ -176,6 +202,8 @@ def test_stale_data_or_not_due_records_nothing(tmp_path):
     assert r["status"] == "stale" and ForecastLedger(tmp_path).forecasts() == []
     r2 = lf.forecast(tmp_path, datetime(2020, 10, 20, 12, tzinfo=UTC), loader=upto("2020-10-20"), log=lambda s: None)
     assert r2["status"] == "not_due"
+    early = datetime(2020, 10, 30, 1, 45, tzinfo=UTC)                                       # 첫 거래일 판단이지만 10-29 종가를 받기 전
+    assert lf.forecast(tmp_path, early, loader=None, log=lambda s: None, clock=lambda: early)["status"] == "not_due"
 
 
 def test_dry_run_computes_without_recording(tmp_path):
