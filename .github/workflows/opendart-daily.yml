@@ -58,7 +58,7 @@ jobs:
         id: refresh
         if: env.MODE == 'collect' || env.MODE == 'probe-recent'
         continue-on-error: true
-        timeout-minutes: 30            # 평소 1분 안쪽, 보고서가 몰리는 때도 몇 분
+        timeout-minutes: 45            # 응답 속도가 날마다 다르다 (2026-12-26: 1,916곳을 받는 데 1분과 20분). 끊겨도 다음 실행이 이어 받는다
         env:
           DART_API_KEY: ${{ secrets.DART_API_KEY }}
         run: python -m orchestration.dart_refresh --data-dir data
