@@ -211,6 +211,7 @@ Quant_Finance_v3/
 │   ├── targets.py                   # 예측 타깃 사전 정의 v1: 시가 진입·시가 청산, 체결 가능성 (7-3)
 │   ├── kr_market_rules.py           # 호가단위·가격제한폭 (8-2)
 │   ├── forecast_audit.py            # 예측 기록·정산·회고, 소급 금지 (7-10)
+│   ├── live_judgement.py            # H3 실전 기록의 판정 (8-5)
 │   ├── walkforward.py · metrics.py  # Purged Walk-forward·Vault 차단, Rank IC·Brier 등 (7-5, 7-8)
 │   ├── experiment_registry.py       # 실험 기록 (7-9)
 │   ├── costs.py · portfolio_eval.py # 비용 모델 시나리오, Long-only 상위 분위 평가 (8-3~8-5)
@@ -221,6 +222,9 @@ Quant_Finance_v3/
 │
 ├── orchestration/                   # 매일 실행 진입점 (6-4)
 │   ├── opendart_daily.py · macro_daily.py · krx_daily.py
+│   ├── dart_refresh.py              # 전 종목 정기보고서의 목록과 주요 금액을 어제 접수분까지 이어 받기 (4-3)
+│   ├── live_forecast.py             # 매달 첫 거래일의 실전 예측 기록(H1·H2)과 정산 (7-10)
+│   └── live_change.py               # 재무·공시 신호를 쓰는 H3의 실전 예측 기록 (7-10)
 │
 ├── assistant/                       # 근거 기반 AI 어시스턴트 (14장)
 │   ├── tools.py                     # 읽기 전용 PIT 조회 (LLM 입력 허용 데이터만, as_of 필터)
@@ -250,7 +254,7 @@ Quant_Finance_v3/
 │   ├── property/                    # 고정 시드 무작위 사례로 PIT 불변조건
 │   └── fake_opendart.py · conftest.py · fixtures/
 │
-└── .github/workflows/               # tests · opendart-daily · macro-daily · krx-daily · research · assistant-eval
+└── .github/workflows/               # tests · opendart-daily · macro-daily · krx-daily · live-forecast · research · assistant-eval
 ```
 
 ## 5. 데이터 공급원과 권한
@@ -273,9 +277,10 @@ FRED/ALFRED는 서면 허가 없이 저장·학습에 쓰지 않습니다 (가�
 
 | 워크플로 | 시각 (KST) | 하는 일 | 저장 | 수동 실행 모드 |
 |---|---|---|---|---|
-| [`opendart-daily`](.github/workflows/opendart-daily.yml) | 매일 06:17 | 종목 식별자 매핑 → 최근 7일 공시 → 정기보고서 재무제표 → 사업부문 XBRL | 공개 `data` 브랜치 | `collect` · `check` · `probe-xbrl` |
+| [`opendart-daily`](.github/workflows/opendart-daily.yml) | 매일 19:37·00:47·06:17 | 코스피·코스닥 정기보고서의 목록과 주요 금액(어제 접수분까지) → 종목 식별자 매핑 → 최근 7일 공시 → 코스피 재무제표 → 사업부문 XBRL | 공개 `data` 브랜치 | `collect` · `check` · `probe-recent` · `probe-xbrl` · `history`(과거 채우기) |
 | [`macro-daily`](.github/workflows/macro-daily.yml) | 매일 07:47 | 관세청·ECOS·EIA 지표 | 공개 `data` 브랜치 | `collect` · `check` · `probe` |
 | [`krx-daily`](.github/workflows/krx-daily.yml) | 평일 14:23·16:53·20:23 (+ 저녁·이른 아침 공개 관측) | 한국 주식 일별 시세 (전 종목, 공급원: 금융위원회·KRX Open API) | **비공개 저장소** | `collect` · `backfill` · `redo` · `check` · `probe` · `compare` · `migrate` · `derive` · `pubcheck` · `rulecheck` (공급원 `all`·`fsc`·`krx`) |
+| [`live-forecast`](.github/workflows/live-forecast.yml) | 매일 일곱 번 확인, 토 12:17 정산 | 매달 첫 거래일 장이 열리기 전에 종목 순위 예측을 기록하고, 21거래일 뒤 결과와 맞춰 본다. 시세를 쓰는 H1·H2와 재무·공시를 쓰는 H3를 따로 기록한다 | 비공개 저장소 `forecast_audit/` | `forecast` · `settle` · `dryrun` |
 | [`research`](.github/workflows/research.yml) | 수동 | 기준선·Model A의 Purged Walk-forward 실험 (Vault 구간은 읽지 않음)과 고정된 모델의 진단·평가, 재무·공시 신호를 쓰는 새 모델의 시험 | 비공개 저장소 `experiments/` | `experiment` · `coverage` · `select` · `vault` · `links` · `neutral` · `change-check` · `change` |
 | [`assistant-eval`](.github/workflows/assistant-eval.yml) | 수동 | AI 어시스턴트 평가 세트를 실제 모델로 실행 | 실행 요약·아티팩트 | — |
 | [`tests`](.github/workflows/tests.yml) | push·PR | `pytest` (Python 3.12·3.13) | — | — |
@@ -293,7 +298,8 @@ FRED/ALFRED는 서면 허가 없이 저장·학습에 쓰지 않습니다 (가�
 raw/<source_id>/objects/<sha[:2]>/<sha>.gz       원본 응답 (같은 내용은 한 번만, 인증키 가림)
 raw/<source_id>/index/<YYYY-MM-DD>.jsonl         받을 때마다 한 줄 (주소·파라미터·상태·해시)
 pit_versions/<series_id>/<partition>.jsonl       PIT 레코드 (추가 전용, 원본이 정정본보다 앞)
-pit_versions/<series_id>/<YYYY-MM-DD>.parquet    일별 시세만 Parquet (zstd 압축, 레코드 필드·정정 규칙은 같음)
+pit_versions/<series_id>/<partition>.parquet     일별 시세와 한꺼번에 채운 과거 재무·공시 (zstd 압축, 레코드 필드·정정 규칙은 같음)
+pit_versions/<series_id>/daily-<YYYY-MM>.jsonl   과거 재무·정기보고서 목록에 그 뒤 매일 더해진 레코드 (받은 달마다 한 파일)
 manifests/<source_id>/<YYYY-MM-DD>/<run_id>.json 실행별 수집 기록 (건수·경고·오류·권한 상태)
 state/                                           대기열 (재무제표·XBRL 처리 상태)
 PRIVATE_STORE                                    비공개 저장소 표식 (비공개 저장소에만)
@@ -348,7 +354,7 @@ erDiagram
         string forecast_id PK
         string ticker FK "종목코드"
         datetime decision_time_utc FK "판단일 08:30"
-        string model_id "H1, H2"
+        string model_id "H1, H2, H3"
         number rank_pct "그날 순위 백분위"
     }
     EVALUATION["정산"] {
@@ -533,7 +539,7 @@ GitHub Actions 설정 (Settings → Secrets and variables → Actions):
 
 | 이름 | 종류 | 쓰는 곳 |
 |---|---|---|
-| `DART_API_KEY` | Secret | opendart-daily |
+| `DART_API_KEY` | Secret | opendart-daily, live-forecast(H3가 쓸 정기보고서가 모자랄 때 이어 받기) |
 | `DATA_GO_KR_KEY` | Secret | macro-daily(관세청), krx-daily — 공공데이터포털 인증키. API마다 활용신청 필요 |
 | `ECOS_API_KEY` · `EIA_API_KEY` | Secret | macro-daily |
 | `ANTHROPIC_API_KEY` · `OPENAI_API_KEY` | Secret | assistant-eval (수동 실행, 고른 공급자의 키만 필요, API 비용 발생) |

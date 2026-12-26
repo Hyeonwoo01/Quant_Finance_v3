@@ -66,7 +66,7 @@ def show_filings(corp: str, events: pd.DataFrame, filings: pd.DataFrame) -> None
 
 def show() -> None:
     st.title("회사별 실적과 공시")
-    reports, events, (companies, filings) = shared.financials(), shared.events(), shared.recent()
+    events, (companies, filings) = shared.events(), shared.recent()
     names = dict(zip(companies["code"], companies["name"]))
     if "company" not in st.session_state:
         wanted = st.query_params.get("code", DEFAULT)
@@ -83,9 +83,7 @@ def show() -> None:
             st.write(f"**{f['decision'].month}월 예측** 거래가 적거나 거래한 지 1년이 안 돼 예측하지 않은 종목입니다.")
     show_results(corp)
     show_filings(corp, events, filings)
-    last = pd.Timestamp(reports["rcept_no"].str[:8].max())
-    st.caption("공시와 코스피 회사의 정기보고서는 매일 모읍니다. "
-               f"코스닥 회사의 정기보고서는 {last.year}년 {last.month}월에 모은 것이라 최근 분기가 빠진 회사가 많습니다.")
+    st.caption("공시와 정기보고서는 매일 모읍니다. 보고서의 금액은 대개 접수하고 하루 이틀 안에 들어옵니다.")
 
 
 show()

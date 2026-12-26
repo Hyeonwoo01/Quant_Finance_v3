@@ -62,11 +62,6 @@ def _load(loader, *args):
         st.stop()
 
 
-def financials():
-    """모든 회사의 과거 정기보고서"""
-    return _load(_financials)
-
-
 def events():
     """과거 사건 공시"""
     return _load(_events)

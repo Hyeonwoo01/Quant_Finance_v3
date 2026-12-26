@@ -24,9 +24,10 @@ import pandas as pd
 from collectors.opendart_events import SERIES_EVENTS
 from collectors.opendart_history import SERIES_REPORT_INDEX, period_end_of, rows_from_records
 from core.availability import backtest_available_at
+from core.source_registry import default_registry
 from engines.prediction_engine import cross_sectional_rank
 from feature_store.fundamental_features import SCALE_JUMP
-from storage.pit_store import read_parquet
+from storage.pit_store import PITFileStore, read_parquet
 
 SIGNALS = {"oi_change": 1, "ni_change": 1, "oi_accel": 1, "report_return": 1, "share_growth": -1}
 BUNDLES = {"earnings": ("oi_change", "ni_change"), "accel": ("oi_accel",), "reaction": ("report_return",),
@@ -49,8 +50,8 @@ SPLIT_OFF = np.log(0.8)                # 하루에 20% 넘게 줄면 인적분�
 
 def load_first_filings(public_dir, links: dict = None) -> pd.DataFrame:
     """12월 결산 정기보고서마다 최초 접수일 (같은 보고서의 접수 가운데 가장 이른 날): corp_code, end, code, first_dt."""
-    d = Path(public_dir) / "pit_versions" / SERIES_REPORT_INDEX
-    rows = rows_from_records(r for p in sorted(d.glob("*.parquet")) for r in read_parquet(p))
+    pit = PITFileStore(public_dir, default_registry(), parquet_series=(SERIES_REPORT_INDEX,))
+    rows = rows_from_records(pit.iter_records([SERIES_REPORT_INDEX]))
     t = pd.DataFrame([(r.corp_code, pd.Timestamp(r.period_end), r.stock_code or (links or {}).get(r.corp_code, ""),
                        pd.Timestamp(r.rcept_dt)) for r in rows if r.key], columns=["corp_code", "end", "code", "first_dt"])
     return t.groupby(["corp_code", "end"], as_index=False).agg(code=("code", "max"), first_dt=("first_dt", "min"))

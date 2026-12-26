@@ -92,7 +92,7 @@ def test_company_page_shows_latest_quarter_and_filings():
     at.query_params["code"] = "000010"
     text = words(at.run())
     assert "**매출** 2026년 3분기 125억 원, 1년 전보다 +4%" in text and "**순이익** 2026년 3분기 9억 원" in text
-    assert "2026년 6월에 모은 것이라 최근 분기가 빠진 회사가 많습니다" in text and len(at.get("vega_lite_chart")) == 2
+    assert "공시와 정기보고서는 매일 모읍니다" in text and len(at.get("vega_lite_chart")) == 2
     table, filings = (d.value for d in at.dataframe)
     assert table["기간"].tolist()[:2] == ["2026년 3분기", "2026년 2분기"] and table["기준"].iloc[0] == "연결"
     assert filings["종류"].tolist() == ["유상증자", "자사주 매입"]                       # 최근 공시와 2015년부터의 공시를 합친다
@@ -108,7 +108,7 @@ def test_company_page_shows_latest_quarter_and_filings():
 
 
 def test_company_page_says_which_report_is_missing():
-    """매일 모으지 않는 코스닥 회사는 최근 분기가 없다. 그래프가 예전 분기에서 끝나는 까닭을 적는다."""
+    """가장 최근 보고서의 금액이 아직 들어오지 않은 회사. 그래프가 앞 분기에서 끝나는 까닭을 적는다."""
     public_data.BaseClient().files.pop(f"dart_fs/{GANA}.jsonl")
     at = open_page("company")
     at.query_params["code"] = "000010"

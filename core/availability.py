@@ -16,8 +16,9 @@
 (MASTER_GUIDE 4-4 구현 노트).
 
 예외 BACKFILL_PROVIDER_TIME_SERIES: 과거 재무(dart_fin_hist)는 공급자 시각을 그 보고서의 **마지막 재무 변경일**
-(최초 제출·기재정정 중 가장 늦은 것)로 정해 두었다. 그래서 저장된 최신 값은 그 시각부터 실제로 공개돼 있던 값이다
-(정정 전 기간은 비워 둔다). 정기보고서 목록(dart_periodic_index)과 사건 공시(dart_events)는 접수 사실이라 바뀌지 않는다.
+(최초 제출·기재정정 중 가장 늦은 것)로 정해 두었다. 그래서 처음 받은 값은 그 시각부터 실제로 공개돼 있던 값이다
+(정정된 뒤에 처음 받았으면 정정 전 기간은 비워 둔다). 정기보고서 목록(dart_periodic_index)과 사건 공시(dart_events)는
+접수 사실이라 바뀌지 않는다.
 """
 from datetime import datetime
 from typing import Optional

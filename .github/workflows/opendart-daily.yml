@@ -5,6 +5,8 @@ name: opendart-daily
 # GitHub 예약 실행은 부하가 많으면 몇 시간씩 늦게 시작한다 (2026-11 관측: 06:17 예약이 10~13시에 시작). 한 번이라도
 # 08:30 KST 판단 전에 끝나도록 시각을 나눴다. 수집은 최근 며칠을 다시 훑고 중복은 건너뛰므로 여러 번 돌아도 같은 결과이고,
 # 하루 호출 수는 state/opendart_calls.json으로 모든 실행을 합쳐 제한한다.
+# 수집보다 먼저 전 종목 정기보고서의 목록과 주요 금액을 어제 접수분까지 이어 받는다 (orchestration/dart_refresh.py). H3의 실전
+# 기록이 쓰는 자료다. 한쪽이 실패해도 다른 쪽은 돌고, 둘 중 하나라도 실패하면 실행을 실패로 표시한다.
 # 수동 실행(Run workflow): mode=check면 저장 없이 인증키·연결만 확인. lookback_days로 다시 훑을 접수일 범위를 정한다.
 on:
   schedule:
@@ -14,9 +16,9 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "collect = 수집해서 data 브랜치에 저장, check = 저장 없이 인증키·연결만 확인, probe-xbrl = 대형주 XBRL 구조 점검(저장 없음), history = 2015~ 과거 재무 채우기, history-values = 빠짐없이 끝난 목록 저장본으로 아직 없는 값만 받기, history-unlisted = 저장된 목록 원본에서 종목코드 없는 회사까지 목록을 다시 만들고 그 값을 받기, history-single(-probe) = 다중회사 API가 값을 안 준 보고서를 단일회사 API로 다시 묻기(probe는 40건만), history-events = 2015-01~2026-10 증자·사채·자사주·잠정실적 공시 목록 이어받기(약 3시간씩)"
+        description: "collect = 수집해서 data 브랜치에 저장, check = 저장 없이 인증키·연결만 확인, probe-xbrl = 대형주 XBRL 구조 점검(저장 없음), probe-recent = 정기보고서 이어 받기만 실제로 돌려 보기(저장 없음), history = 2015~ 과거 재무 채우기, history-values = 빠짐없이 끝난 목록 저장본으로 아직 없는 값만 받기, history-unlisted = 저장된 목록 원본에서 종목코드 없는 회사까지 목록을 다시 만들고 그 값을 받기, history-single(-probe) = 다중회사 API가 값을 안 준 보고서를 단일회사 API로 다시 묻기(probe는 40건만), history-events = 2015-01~2026-10 증자·사채·자사주·잠정실적 공시 목록 이어받기(약 3시간씩)"
         type: choice
-        options: [collect, check, probe-xbrl, probe-multi, history, history-values, history-unlisted, history-single-probe, history-single, history-events]
+        options: [collect, check, probe-xbrl, probe-multi, probe-recent, history, history-values, history-unlisted, history-single-probe, history-single, history-events]
         default: collect
       lookback_days:
         description: "어제부터 거꾸로 며칠 치 접수일을 훑을지 (1~60)"
@@ -41,7 +43,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: data 브랜치 가져오기
-        if: env.MODE == 'collect' || startsWith(env.MODE, 'history')
+        if: env.MODE == 'collect' || env.MODE == 'probe-recent' || startsWith(env.MODE, 'history')
         uses: actions/checkout@v5
         with:
           ref: data
@@ -52,8 +54,17 @@ jobs:
           python-version: "3.13"
           cache: pip
       - run: pip install -r requirements.txt
+      - name: 정기보고서 이어 받기 (어제 접수분까지)
+        id: refresh
+        if: env.MODE == 'collect' || env.MODE == 'probe-recent'
+        continue-on-error: true
+        timeout-minutes: 45            # 응답 속도가 날마다 다르다 (2026-12-26: 1,916곳을 받는 데 1분과 20분). 끊겨도 다음 실행이 이어 받는다
+        env:
+          DART_API_KEY: ${{ secrets.DART_API_KEY }}
+        run: python -m orchestration.dart_refresh --data-dir data
       - name: 수집
         id: collect
+        if: env.MODE != 'probe-recent'
         continue-on-error: true
         # 평소 일일 수집은 2~22분. 멈추면(2026-11-14·17) 다음 단계(받은 만큼 저장)가 돌 시간을 남기고 끊는다
         timeout-minutes: ${{ startsWith(inputs.mode, 'history') && 320 || 60 }}
@@ -91,14 +102,14 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
           if git diff --cached --quiet; then echo "변경 없음"; exit 0; fi
-          git commit -q -m "OpenDART 수집 $(date -u +%Y-%m-%dT%H:%MZ) (${{ steps.collect.outcome }})"
+          git commit -q -m "OpenDART 수집 $(date -u +%Y-%m-%dT%H:%MZ) (수집 ${{ steps.collect.outcome }}, 이어 받기 ${{ steps.refresh.outcome }})"
           for i in 1 2 3; do
             git push origin HEAD:data && exit 0
             git pull --rebase origin data
           done
           exit 1
       - name: 수집 실패 표시
-        if: steps.collect.outcome == 'failure'
+        if: steps.collect.outcome == 'failure' || steps.refresh.outcome == 'failure'
         run: |
-          echo "수집 단계가 실패했습니다. 위 '수집' 로그와 data 브랜치 manifests/를 확인하세요."
+          echo "수집 ${{ steps.collect.outcome }}, 정기보고서 이어 받기 ${{ steps.refresh.outcome }}. 실패한 단계의 로그와 data 브랜치 manifests/를 확인하세요."
           exit 1

@@ -7,6 +7,7 @@
 
 Vault 이후의 새 검증 데이터다. Vault 사전 등록(docs/VAULT_PREREGISTRATION.md)의 후보 두 개를 같은 설정으로 기록한다:
 H1 = ens(ridge+gbm), H2 = mlp, 시세 피처 price_v1, 타깃 RET_21D (D 시가 진입, D+21세션 시가 청산).
+재무·공시를 쓰는 H3는 orchestration/live_change.py가 따로 기록하고, 정산과 성적 요약은 여기서 세 모델을 함께 한다.
 
 - 판단 시각은 D 08:30 KST이고 그때 쓸 수 있는 시세는 D−2 종가까지다 (백테스트와 같은 가용 시각 규칙).
   그 종가를 받을 수 있는 D−1 13:00 KST부터 차례로 본다. GitHub 예약 실행이 몇 시간씩 늦어서 D 새벽까지 여러 번
@@ -37,6 +38,7 @@ from engines.prediction_engine import combine, fit_predict
 from evaluation.experiment_registry import data_snapshot_id, list_hash
 from evaluation.factor_neutral import STYLE, peer_mean
 from evaluation.forecast_audit import KST, ForecastLedger, ForecastRecord, session_start_after
+from evaluation.live_judgement import added_ic, report
 from evaluation.metrics import rank_ic
 from evaluation.portfolio_eval import outcome_return
 from evaluation.targets import build_targets
@@ -81,51 +83,68 @@ def _filters(df: pd.DataFrame) -> pd.DataFrame:
     return df[df["log_adv_21"] >= q].copy()
 
 
-def build_live(panel: pd.DataFrame, d: date) -> tuple:
-    """(학습 표본, D의 예측 표본, 신선도 비율). D의 행은 아직 없으므로 마지막 세션에 행이 있는 종목을 유니버스로 한다."""
-    cut = kr_decision_cutoff(pd.Timestamp(d))
-    # 학습: 실험과 같은 격자, D 판단 시각 전에 정답이 나온 행만
+def _keys(panel: pd.DataFrame) -> list:
+    return ["date", "code"] + (["market"] if "market" in panel else [])
+
+
+def training_rows(panel: pd.DataFrame, d: date) -> pd.DataFrame:
+    """실험과 같은 격자에서 D 판단 시각 전에 정답이 나온 행 (embargo는 모델마다 다르므로 부르는 쪽에서 뺀다)."""
     tdates = training_dates(panel, d)
-    cols = ["date", "code"] + (["market"] if "market" in panel else [])
-    g = panel[panel["date"].isin(tdates)][cols].copy()
+    g = panel[panel["date"].isin(tdates)][_keys(panel)].copy()
     g["decision_time_utc"] = g["date"].map({x: kr_decision_cutoff(pd.Timestamp(x)) for x in tdates})
     tr = market_state(features_at(panel, g)).merge(build_targets(panel, horizons=(H,)), on=["date", "code"], how="inner")
     tr = _filters(tr)
     lab = pd.to_datetime(tr["label_available_at"], utc=True)
-    tr = tr[lab.notna() & (lab < cut)]
-    keep_dates = sorted(tr["date"].unique())
-    if len(keep_dates) > EMBARGO:
-        tr = tr[tr["date"] <= keep_dates[-1 - EMBARGO]]
-    # 예측: D 판단 시각 기준 피처
-    last = panel["date"].max()
-    u = panel[panel["date"] == last][cols].copy()
+    return tr[lab.notna() & (lab < kr_decision_cutoff(pd.Timestamp(d)))]
+
+
+def decision_rows(panel: pd.DataFrame, d: date) -> tuple:
+    """(D의 예측 표본, D−2 종가를 가진 비율). D의 행은 아직 없으므로 마지막 세션에 행이 있는 종목을 유니버스로 한다."""
+    u = panel[panel["date"] == panel["date"].max()][_keys(panel)].copy()
     u["date"] = pd.Timestamp(d)
-    u["decision_time_utc"] = cut
+    u["decision_time_utc"] = kr_decision_cutoff(pd.Timestamp(d))
     te = market_state(features_at(panel, u))
     want = pd.Timestamp(two_sessions_before(d))
     fresh = float((te["feature_date"] == want).mean()) if len(te) else 0.0
-    te = _filters(te)
-    return tr.reset_index(drop=True), te.reset_index(drop=True), fresh
+    return _filters(te).reset_index(drop=True), fresh
 
 
-def _records(d: date, te: pd.DataFrame, cache: dict, created: datetime, snapshot: str) -> list:
-    """모델·종목마다 예측 기록 하나. cache: 모델 이름 → fit_predict 결과."""
+def build_live(panel: pd.DataFrame, d: date) -> tuple:
+    """(학습 표본, D의 예측 표본, 신선도 비율)."""
+    tr = training_rows(panel, d)
+    keep_dates = sorted(tr["date"].unique())
+    if len(keep_dates) > EMBARGO:
+        tr = tr[tr["date"] <= keep_dates[-1 - EMBARGO]]
+    return tr.reset_index(drop=True), *decision_rows(panel, d)
+
+
+def model_records(model_id: str, d: date, te: pd.DataFrame, p: pd.DataFrame, features, created: datetime, snapshot: str) -> list:
+    """한 모델의 종목마다 예측 기록 하나. te = D의 예측 표본, p = 그 표본의 fit_predict 결과."""
     cut = kr_decision_cutoff(pd.Timestamp(d)).to_pydatetime()
     data_cutoff = pd.to_datetime(te["bt_available_at"], utc=True).max().to_pydatetime()
     uni = hashlib.sha256("\n".join(sorted(te["code"])).encode()).hexdigest()[:16]
+    rk = p["score"].rank(pct=True)
+    return [ForecastRecord(
+        forecast_id=f"{d}:{model_id}:{row['code']}", created_at_utc=created, decision_time_utc=cut,
+        data_cutoff_utc=data_cutoff, ticker=row["code"], model_id=model_id, target_definition_id="RET_21D",
+        holding_period_sessions=H, predicted_probability=None if pd.isna(row["prob"]) else float(row["prob"]),
+        feature_snapshot_id=snapshot, feature_hash=list_hash(list(features)), universe_snapshot_id=uni,
+        score=float(row["score"]), rank_pct=float(rk.loc[i])) for i, row in p.iterrows()]
+
+
+def _records(d: date, te: pd.DataFrame, cache: dict, created: datetime, snapshot: str) -> list:
+    """H1·H2의 기록. cache: 모델 이름 → fit_predict 결과."""
     recs = []
     for model_id, parts in MODELS:
         p = combine([cache[m] for m in parts]) if len(parts) > 1 else cache[parts[0]]
-        rk = p["score"].rank(pct=True)
-        for i, row in p.iterrows():
-            prob = row["prob"]
-            recs.append(ForecastRecord(
-                forecast_id=f"{d}:{model_id}:{row['code']}", created_at_utc=created, decision_time_utc=cut,
-                data_cutoff_utc=data_cutoff, ticker=row["code"], model_id=model_id, target_definition_id="RET_21D",
-                holding_period_sessions=H, predicted_probability=None if pd.isna(prob) else float(prob),
-                feature_snapshot_id=snapshot, feature_hash=list_hash(list(FEATURES)), universe_snapshot_id=uni,
-                score=float(row["score"]), rank_pct=float(rk.loc[i])))
+        recs += model_records(model_id, d, te, p, FEATURES, created, snapshot)
     return recs
+
+
+def is_recorded(ledger: ForecastLedger, d: date, model_ids) -> bool:
+    """D 판단이 이 모델의 이름으로 이미 기록됐는가. H1·H2와 H3는 따로 기록하므로 서로의 기록은 보지 않는다."""
+    ids = tuple(f"{d}:{m}:" for m in model_ids)
+    return any(f.forecast_id.startswith(ids) for f in ledger.forecasts())
 
 
 def forecast(data_dir, now_utc: datetime = None, *, loader=load_price_panel, log=print,
@@ -140,7 +159,7 @@ def forecast(data_dir, now_utc: datetime = None, *, loader=load_price_panel, log
         log(f"{d} 장이 이미 열림 — 소급 기록 금지라 기록하지 않음")
         return {"status": "late", "decision": str(d)}
     ledger = ForecastLedger(data_dir)
-    if any(f.forecast_id.startswith(f"{d}:") for f in ledger.forecasts()):
+    if is_recorded(ledger, d, [m for m, _ in MODELS]):
         log(f"{d} 판단은 이미 기록됨 — 건너뜀")
         return {"status": "already", "decision": str(d)}
     panel = loader(data_dir, START, now_utc.astimezone(KST).date())
@@ -251,7 +270,7 @@ def settle(data_dir, now_utc: datetime = None, *, loader=load_price_panel, log=p
     now_utc = now_utc or datetime.now(timezone.utc)
     ledger = ForecastLedger(data_dir)
     days = {f.decision_day for f in ledger.pending()}
-    gone = 0
+    gone, h3 = 0, None
     if not days:
         log("정산할 예측 없음")
     else:
@@ -263,6 +282,7 @@ def settle(data_dir, now_utc: datetime = None, *, loader=load_price_panel, log=p
         left, last = ledger.pending(), panel.groupby("code")["date"].max()
         gone = sum(last.get(f.ticker, last.max()) < f.decision_day <= last.max() for f in left)
         log(f"정산 {len(done):,}건, 남은 예측 {len(left):,}건 (판단일 전에 시세가 끝나 살 수 없던 종목 {gone:,}건 포함)")
+        h3 = report(added_ic(panel, ledger))
     s = summary(ledger)
     for m, g in s.groupby("model"):
         every, peer = g["top_minus_all"].mean(), g["top_minus_peer"].mean()
@@ -270,6 +290,8 @@ def settle(data_dir, now_utc: datetime = None, *, loader=load_price_panel, log=p
             f"= 시가총액·변동성이 비슷한 종목 대비 {peer:+.2%} + 규모·변동성 쏠림 {every - peer:+.2%}, 종목 {g['n'].sum():,}건 "
             f"(거래정지·상장폐지 평가 {g['marked'].sum():,}건 포함), 진입 불가 {g['no_entry'].sum():,}건, "
             f"미정산 {g['unsettled'].sum():,}건")
+    if h3:
+        log(h3)
     return {"settled_dates": int(s["date"].nunique()) if len(s) else 0, "gone": gone}
 
 

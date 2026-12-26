@@ -132,34 +132,40 @@ def rows_from_records(records: Iterable[PITRecord]) -> list:
 
 def fin_values(api_rows: list) -> dict:
     """한 응답의 행들 → 회사마다 {fs_div, rcept_no, stock_code, accounts{key: {amt, cum, prev_cum}}}.
-    연결(CFS)이 있으면 연결, 없으면 별도(OFS)."""
+    연결(CFS)이 있으면 연결, 없으면 별도(OFS). 금액을 읽을 수 없는 회사는 accounts가 None이다."""
     by_corp: dict[str, list] = {}
     for r in api_rows:
         by_corp.setdefault(r["corp_code"].strip(), []).append(r)
     out = {}
     for corp, rows in by_corp.items():
         fs = "CFS" if any(r.get("fs_div") == "CFS" for r in rows) else "OFS"
-        acc = {}
-        for r in rows:
-            if r.get("fs_div") != fs or r.get("account_nm") not in ACCOUNTS:
-                continue
-            k = ACCOUNTS[r["account_nm"]]
-            if k in acc:
-                continue
-            acc[k] = {"amt": parse_amount(r.get("thstrm_amount")), "cum": parse_amount(r.get("thstrm_add_amount")),
-                      "prev_cum": parse_amount(r.get("frmtrm_add_amount")), "prev": parse_amount(r.get("frmtrm_amount"))}
+        try:
+            acc = _accounts([r for r in rows if r.get("fs_div") == fs])
+        except ValueError:                           # 한 회사 때문에 나머지 회사까지 못 받지 않게
+            acc = None
         out[corp] = {"fs_div": fs, "rcept_no": rows[0].get("rcept_no", "").strip(),
                      "stock_code": (rows[0].get("stock_code") or "").strip(), "accounts": acc}
     return out
 
 
+def _accounts(rows: list) -> dict:
+    acc = {}
+    for r in rows:
+        k = ACCOUNTS.get(r.get("account_nm"))
+        if k is None or k in acc:
+            continue
+        acc[k] = {"amt": parse_amount(r.get("thstrm_amount")), "cum": parse_amount(r.get("thstrm_add_amount")),
+                  "prev_cum": parse_amount(r.get("frmtrm_add_amount")), "prev": parse_amount(r.get("frmtrm_amount"))}
+    return acc
+
+
 def fin_records(values: dict, bsns_year: int, reprt_code: str, period_end: date, changes: dict, *,
                 contract_id: str, raw_sha: str, ingested_at_utc: datetime,
                 latest: Callable[[tuple], Optional[PITRecord]]) -> tuple[list, dict]:
-    out, counts = [], {"unchanged": 0, "revised": 0, "no_accounts": 0}
+    out, counts = [], {"unchanged": 0, "revised": 0, "no_accounts": 0, "unreadable": 0}
     for corp, v in sorted(values.items()):
         if not v["accounts"]:
-            counts["no_accounts"] += 1
+            counts["unreadable" if v["accounts"] is None else "no_accounts"] += 1
             continue
         api_day = parse_rcept_dt(v["rcept_no"][:8]) if len(v["rcept_no"]) >= 8 else None
         version = max(d for d in (api_day, changes.get((corp, bsns_year, reprt_code))) if d is not None)
