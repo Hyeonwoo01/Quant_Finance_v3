@@ -366,11 +366,11 @@ FRED/ALFRED는 서면 허가 없이 저장·학습에 쓰지 않습니다 (가�
 
 | 워크플로 | 시각 (KST) | 하는 일 | 저장 |
 |---|---|---|---|
-| [`opendart-daily`](.github/workflows/opendart-daily.yml) | 매일 19:37,<br>00:47, 06:17 | 코스피·코스닥 정기보고서의 목록과 주요 금액(어제 접수분까지), 종목 식별자 매핑, 최근 7일 공시, 코스피 재무제표, 사업부문 XBRL | 공개 |
+| [`opendart-daily`](.github/workflows/opendart-daily.yml) | 매일 19:37,<br>00:47, 06:17 | 코스피·코스닥 정기보고서의 목록과 주요 금액,<br>종목 식별자, 최근 7일 공시, 코스피 재무제표,<br>사업부문 XBRL | 공개 |
 | [`macro-daily`](.github/workflows/macro-daily.yml) | 매일 01:47, 07:47 | 관세청·ECOS·EIA 지표 | 공개 |
-| [`krx-daily`](.github/workflows/krx-daily.yml) | 평일 14:23,<br>16:53, 20:23 | 한국 주식 일별 시세(전 종목, 금융위원회와 KRX Open API). 저녁과 이른 아침에는 최근 시세가 언제 나오는지 관측 | 비공개 |
-| [`live-forecast`](.github/workflows/live-forecast.yml) | 매일 일곱 번 확인,<br>토 12:17 정산 | 매달 첫 거래일 장이 열리기 전에 종목 순위 예측을 기록하고, 21거래일 뒤 결과와 맞춰 본다. 시세를 쓰는 H1·H2와 재무·공시를 쓰는 H3를 따로 기록하고, 기록의 지문을 공개한다 | 비공개,<br>지문은 공개 |
-| [`research`](.github/workflows/research.yml) | 수동 | 모델 실험(마지막 23개월은 읽지 않음), 고정된 모델의 진단과 평가, 재무·공시 신호를 쓰는 새 모델의 시험 | 비공개 |
+| [`krx-daily`](.github/workflows/krx-daily.yml) | 평일 14:23,<br>16:53, 20:23 | 한국 주식 일별 시세(금융위원회, KRX Open API).<br>저녁과 이른 아침에는 시세가 언제 나오는지 관측 | 비공개 |
+| [`live-forecast`](.github/workflows/live-forecast.yml) | 매일 일곱 번 확인,<br>토 12:17 정산 | 매달 첫 거래일 장이 열리기 전에 예측을 기록하고,<br>21거래일 뒤 결과와 맞춰 본다. H1·H2와 H3를<br>따로 기록하고, 기록의 지문을 공개한다 | 비공개,<br>지문은 공개 |
+| [`research`](.github/workflows/research.yml) | 수동 | 모델 실험(마지막 23개월은 읽지 않음),<br>고정된 모델의 진단과 평가, 새 모델의 시험 | 비공개 |
 | [`assistant-eval`](.github/workflows/assistant-eval.yml) | 수동 | AI 어시스턴트 평가 세트를 실제 모델로 실행 | 실행 요약 |
 | [`tests`](.github/workflows/tests.yml) | push, PR | `pytest` (Python 3.12·3.13) | |
 
