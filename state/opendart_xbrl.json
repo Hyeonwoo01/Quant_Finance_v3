@@ -6816,6 +6816,30 @@
    "geography": "OK",
    "segment": "NO_SEGMENT_TABLE",
    "values": 2
+  },
+  "20261222000431": {
+   "corp_code": "00122348",
+   "corp_name": "방림",
+   "done_at_utc": "2026-12-28T21:07:26.176803+00:00",
+   "geography": "OK",
+   "segment": "NO_SEGMENT_TABLE",
+   "values": 4
+  },
+  "20261222000639": {
+   "corp_code": "01669226",
+   "corp_name": "한화리츠",
+   "done_at_utc": "2026-12-28T21:07:28.136268+00:00",
+   "geography": "NO_GEOGRAPHY",
+   "segment": "NO_SEGMENT_TABLE",
+   "values": 0
+  },
+  "20261222000662": {
+   "corp_code": "01442966",
+   "corp_name": "마스턴프리미어리츠",
+   "done_at_utc": "2026-12-28T21:07:29.522426+00:00",
+   "geography": "NO_GEOGRAPHY",
+   "segment": "NO_SEGMENT_TABLE",
+   "values": 0
   }
  },
  "gave_up": {

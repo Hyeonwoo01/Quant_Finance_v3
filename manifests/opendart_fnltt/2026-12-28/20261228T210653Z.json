@@ -1,0 +1,160 @@
+{
+  "code_version": "363ff807939b25f2431b16113534138343bb7819",
+  "contract_id": "opendart_fnltt_v1",
+  "counts": {
+    "added": 493,
+    "older_than_stored": 0,
+    "parse_errors": 6,
+    "reports": 3,
+    "unchanged": 0
+  },
+  "errors": [],
+  "finished_at_utc": "2026-12-28T21:07:23.519861+00:00",
+  "permission": {
+    "approval_status": "approved_for_redistribution",
+    "attribution_required": true,
+    "license_url": "https://opendart.fss.or.kr/intro/terms.do",
+    "permission_reference": "OpenDART 이용약관(2020-01-21 시행) 2026-11-09 원문 검토 — DATA_SOURCES.md#opendart"
+  },
+  "requests": [
+    {
+      "attempts": 1,
+      "endpoint": "fnlttSinglAcntAll.json",
+      "http_status": 200,
+      "matched": true,
+      "params": {
+        "bsns_year": "2026",
+        "corp_code": "00122348",
+        "crtfc_key": "***",
+        "fs_div": "OFS",
+        "reprt_code": "11011"
+      },
+      "rcept_no": "20261222000431",
+      "returned_rcept_no": [
+        "20261222000431"
+      ],
+      "rows": 123,
+      "sha256": "b63ec1fe82010b288522ac77c42a5c962bea8f2b0c5e3b8bbfec9430ab6c96d0",
+      "status": "000"
+    },
+    {
+      "attempts": 1,
+      "endpoint": "fnlttSinglAcntAll.json",
+      "http_status": 200,
+      "matched": true,
+      "params": {
+        "bsns_year": "2026",
+        "corp_code": "00122348",
+        "crtfc_key": "***",
+        "fs_div": "CFS",
+        "reprt_code": "11011"
+      },
+      "rcept_no": "20261222000431",
+      "returned_rcept_no": [
+        "20261222000431"
+      ],
+      "rows": 143,
+      "sha256": "c8d512f4b156a72f1d5d79b9aeebab6588f798bf3dcb1c8a9a38064d89053299",
+      "status": "000"
+    },
+    {
+      "attempts": 1,
+      "endpoint": "fnlttSinglAcntAll.json",
+      "http_status": 200,
+      "matched": true,
+      "params": {
+        "bsns_year": "2026",
+        "corp_code": "01669226",
+        "crtfc_key": "***",
+        "fs_div": "OFS",
+        "reprt_code": "11011"
+      },
+      "rcept_no": "20261222000639",
+      "returned_rcept_no": [
+        "20261222000639"
+      ],
+      "rows": 132,
+      "sha256": "627cdb946a641abfe4344511565ab8363b5e8721a5acc6287160152783074b52",
+      "status": "000"
+    },
+    {
+      "attempts": 1,
+      "endpoint": "fnlttSinglAcntAll.json",
+      "http_status": 200,
+      "matched": false,
+      "params": {
+        "bsns_year": "2026",
+        "corp_code": "01669226",
+        "crtfc_key": "***",
+        "fs_div": "CFS",
+        "reprt_code": "11011"
+      },
+      "rcept_no": "20261222000639",
+      "returned_rcept_no": [],
+      "rows": 0,
+      "sha256": "5b9f448765008cd323ab5b94081c873aa00d39974e7ed5aa1964b00a19e8242b",
+      "status": "013"
+    },
+    {
+      "attempts": 1,
+      "endpoint": "fnlttSinglAcntAll.json",
+      "http_status": 200,
+      "matched": true,
+      "params": {
+        "bsns_year": "2026",
+        "corp_code": "01442966",
+        "crtfc_key": "***",
+        "fs_div": "OFS",
+        "reprt_code": "11011"
+      },
+      "rcept_no": "20261222000662",
+      "returned_rcept_no": [
+        "20261222000662"
+      ],
+      "rows": 89,
+      "sha256": "b1575817b53d2e0543f5c753267f67f75b21bea5a8a494ed6a18e074d21c82f9",
+      "status": "000"
+    },
+    {
+      "attempts": 1,
+      "endpoint": "fnlttSinglAcntAll.json",
+      "http_status": 200,
+      "matched": true,
+      "params": {
+        "bsns_year": "2026",
+        "corp_code": "01442966",
+        "crtfc_key": "***",
+        "fs_div": "CFS",
+        "reprt_code": "11011"
+      },
+      "rcept_no": "20261222000662",
+      "returned_rcept_no": [
+        "20261222000662"
+      ],
+      "rows": 136,
+      "sha256": "2d7b45b6e52efd91a776ee1a78ae8fbd688f4e5674dfbcea7d0657046fb5b27c",
+      "status": "000"
+    }
+  ],
+  "run_id": "20261228T210653Z",
+  "schema_version": "manifest-1",
+  "source_id": "opendart_fnltt",
+  "started_at_utc": "2026-12-28T21:07:16.282080+00:00",
+  "status": "ok",
+  "target": {
+    "corp_cls": [
+      "Y"
+    ],
+    "newly_queued": 0,
+    "pending_after": 0,
+    "pending_before": 3
+  },
+  "warnings": [
+    "20261222000639 OFS|CIS|ifrs-full_BasicEarningsLossPerShare|기본주당손익 thstrm_amount='269.25'",
+    "20261222000639 OFS|CIS|ifrs-full_DilutedEarningsLossPerShare|희석주당손익 thstrm_amount='269.25'",
+    "20261222000662 OFS|CIS|ifrs-full_BasicEarningsLossPerShare|기본주당이익(손실) thstrm_amount='-251.7'",
+    "20261222000662 OFS|CIS|ifrs-full_DilutedEarningsLossPerShare|희석주당이익(손실) thstrm_amount='-251.7'",
+    "20261222000662 CFS|CIS|ifrs-full_BasicEarningsLossPerShare|기본주당이익(손실) thstrm_amount='-235.6'",
+    "20261222000662 CFS|CIS|ifrs-full_DilutedEarningsLossPerShare|희석주당이익(손실) thstrm_amount='-235.6'"
+  ]
+}
