@@ -153,17 +153,17 @@ Gradient Boosting의 Rank IC가 0.109에서 0.094로 떨어졌습니다. 재무 
 
 2026-12-28 기준입니다. ✅ 완료 · 🔶 진행 중 · ⬜ 아직
 
-| 영역 | 상태 | 내용 |
-|---|---|---|
-| 시점 기준(PIT) 저장 | ✅ | 값마다 쓸 수 있게 된 시각을 저장하고, 정정된 값은 덮어쓰지 않고 새 버전으로 남긴다. 용도별 이용 권한을 확인한 자료만 쓴다 |
-| 매일 수집 | ✅ | 시세, 공시, 재무제표, 사업부문, 산업·거시 지표 ([6절](#6-매일-자동-수집)) |
-| 시세 모델 H1·H2 | ✅ | 마지막 23개월을 한 번 평가했다(2026-11-24). 순위를 맞히는 힘은 남았고 수익은 기준에 못 미쳤다 |
-| 재무·공시 모델 H3 | ✅ | 두 단계 시험을 마치고 신호 다섯 개짜리 모델로 정했다(2026-12-23) |
-| 실전 예측과 채점 | 🔶 | 2026-12-01 판단부터 H1·H2를 기록 중(첫 기록 2,038종목). H3는 2027년 1월 판단부터 기록한다. 첫 채점은 2027-01-06 |
-| 화면 | ✅ | [Streamlit 사이트](https://quantfinance-hyeonwooan.streamlit.app) |
-| AI 어시스턴트 | 🔶 | 사이트에서 쓴다. 평가 세트는 아직 실제 모델로 돌리지 않았다 |
-| 산업·거시·사업부문 자료를 모델에 쓰기 | ⬜ | 모으기만 한다 |
-| 기업가치 평가, 위험 관리 | ⬜ | |
+| 영역 | 내용 |
+|---|---|
+| ✅ 시점 기준(PIT) 저장 | 값마다 쓸 수 있게 된 시각을 저장하고, 정정된 값은 덮어쓰지 않고 새 버전으로 남긴다. 용도별 이용 권한을 확인한 자료만 쓴다 |
+| ✅ 매일 수집 | 시세, 공시, 재무제표, 사업부문, 산업·거시 지표 ([6절](#6-매일-자동-수집)) |
+| ✅ 시세 모델 H1·H2 | 마지막 23개월을 한 번 평가했다(2026-11-24). 순위를 맞히는 힘은 남았고 수익은 기준에 못 미쳤다 |
+| ✅ 재무·공시 모델 H3 | 두 단계 시험을 마치고 신호 다섯 개짜리 모델로 정했다(2026-12-23) |
+| 🔶 실전 예측과 채점 | 2026-12-01 판단부터 H1·H2를 기록 중(첫 기록 2,038종목). H3는 2027년 1월 판단부터 기록한다. 첫 채점은 2027-01-06 |
+| ✅ 화면 | [Streamlit 사이트](https://quantfinance-hyeonwooan.streamlit.app) |
+| 🔶 AI 어시스턴트 | 사이트에서 쓴다. 평가 세트는 아직 실제 모델로 돌리지 않았다 |
+| ⬜ 산업·거시·사업부문 자료를 모델에 쓰기 | 모으기만 한다 |
+| ⬜ 기업가치 평가, 위험 관리 | 시작하지 않았다 |
 
 ### 모으고 있는 자료
 
@@ -344,33 +344,40 @@ Quant_Finance_v3/
 
 수집기를 만들기 전에 약관을 원문으로 확인하고 계약으로 등록합니다. 판단 근거는 [DATA_SOURCES.md](DATA_SOURCES.md)에 있습니다.
 
-| 공급원 | 계약 ID | 저장 | ML 학습 | 공개 표시 | 원본 재배포 | 저장 위치 |
-|---|---|---|---|---|---|---|
-| OpenDART 공시 목록·재무제표·고유번호 | `opendart_list_v1` · `opendart_fnltt_v1` · `opendart_corpcode_v1` | ✅ | ✅ | ✅ | ✅ | 공개 |
-| OpenDART XBRL (숫자만 추출) | `opendart_xbrl_v1` | ✅ | ✅ | ✅ | ❌ | 공개 (원본 zip 없음) |
-| 관세청 품목별 수출입 | `kcs_itemtrade_v1` | ✅ | ✅ | ✅ | ✅ | 공개 |
-| 한국은행 ECOS (한국은행 작성 통계만) | `bok_ecos_v1` | ✅ | ✅ | ✅ | ✅ | 공개 |
-| 미국 EIA (EIA 작성 시리즈만) | `eia_v1` | ✅ | ✅ | ✅ | ✅ | 공개 |
-| 금융위원회 주식시세 (원천: 한국거래소) | `fsc_krx_stock_price_v1` | ✅ | ✅ (2026-12-17 사용자 판단) | ❌ | ❌ | **비공개만** |
-| 한국거래소 KRX Open API 일별매매정보 | `krx_openapi_stock_v1` | ✅ | ✅ (비상업 연구) | ❌ | ❌ | **비공개만**, 이용기간 안에서만 새로 받음 (이미 받은 자료는 종료 뒤에도 씀) |
+| 공급원 | 계약 ID | 저장 위치 | ML 학습 | 공개 표시 | 원본 재배포 |
+|---|---|---|---|---|---|
+| OpenDART 공시 목록,<br>재무제표, 고유번호 | `opendart_list_v1`<br>`opendart_fnltt_v1`<br>`opendart_corpcode_v1` | 공개 | ✅ | ✅ | ✅ |
+| OpenDART XBRL | `opendart_xbrl_v1` | 공개 | ✅ | ✅ | ❌ |
+| 관세청 품목별 수출입 | `kcs_itemtrade_v1` | 공개 | ✅ | ✅ | ✅ |
+| 한국은행 ECOS<br>(한국은행 작성 통계만) | `bok_ecos_v1` | 공개 | ✅ | ✅ | ✅ |
+| 미국 EIA<br>(EIA 작성 시리즈만) | `eia_v1` | 공개 | ✅ | ✅ | ✅ |
+| 금융위원회 주식시세<br>(원천: 한국거래소) | `fsc_krx_stock_price_v1` | **비공개** | ✅ | ❌ | ❌ |
+| 한국거래소 KRX Open API<br>일별매매정보 | `krx_openapi_stock_v1` | **비공개** | ✅ | ❌ | ❌ |
+
+- XBRL은 숫자만 뽑아 저장하고 원본 zip은 남기지 않습니다.
+- 두 시세는 개인의 비상업 연구에만 씁니다. 금융위원회 시세의 이용 조건(공공누리 제4유형)에는 학습에 써도 되는지가 적혀 있지 않아, 공개하지 않는 연구까지는 허락 범위라고 판단해 쓰고 있습니다(2026-12-17).
+- KRX Open API는 이용기간 안에서만 새로 받고, 이미 받은 자료는 종료 뒤에도 씁니다.
 
 FRED/ALFRED는 서면 허가 없이 저장·학습에 쓰지 않습니다 (가이드 3-2). 계약이 바뀌면 기존 계약을 고치지 않고 새 ID로 등록합니다.
 
 ## 6. 매일 자동 수집
 
-| 워크플로 | 시각 (KST) | 하는 일 | 저장 | 수동 실행 모드 |
-|---|---|---|---|---|
-| [`opendart-daily`](.github/workflows/opendart-daily.yml) | 매일 19:37·00:47·06:17 | 코스피·코스닥 정기보고서의 목록과 주요 금액(어제 접수분까지) → 종목 식별자 매핑 → 최근 7일 공시 → 코스피 재무제표 → 사업부문 XBRL | 공개 `data` 브랜치 | `collect` · `check` · `probe-recent` · `probe-xbrl` · `history`(과거 채우기) |
-| [`macro-daily`](.github/workflows/macro-daily.yml) | 매일 01:47·07:47 | 관세청·ECOS·EIA 지표 | 공개 `data` 브랜치 | `collect` · `check` · `probe` |
-| [`krx-daily`](.github/workflows/krx-daily.yml) | 평일 14:23·16:53·20:23 (+ 저녁·이른 아침 공개 관측) | 한국 주식 일별 시세 (전 종목, 공급원: 금융위원회·KRX Open API) | **비공개 저장소** | `collect` · `backfill` · `redo` · `check` · `probe` · `compare` · `migrate` · `derive` · `pubcheck` · `rulecheck` (공급원 `all`·`fsc`·`krx`) |
-| [`live-forecast`](.github/workflows/live-forecast.yml) | 매일 일곱 번 확인, 토 12:17 정산 | 매달 첫 거래일 장이 열리기 전에 종목 순위 예측을 기록하고, 21거래일 뒤 결과와 맞춰 본다. 시세를 쓰는 H1·H2와 재무·공시를 쓰는 H3를 따로 기록하고, 기록의 지문을 공개한다 | 비공개 저장소 `forecast_audit/`, 지문은 공개 `data` 브랜치 | `forecast` · `settle` · `dryrun` |
-| [`research`](.github/workflows/research.yml) | 수동 | 기준선·Model A의 Purged Walk-forward 실험 (Vault 구간은 읽지 않음)과 고정된 모델의 진단·평가, 재무·공시 신호를 쓰는 새 모델의 시험 | 비공개 저장소 `experiments/` | `experiment` · `coverage` · `select` · `vault` · `links` · `neutral` · `change-check` · `change` |
-| [`assistant-eval`](.github/workflows/assistant-eval.yml) | 수동 | AI 어시스턴트 평가 세트를 실제 모델로 실행 | 실행 요약·아티팩트 | — |
-| [`tests`](.github/workflows/tests.yml) | push·PR | `pytest` (Python 3.12·3.13) | — | — |
+공개는 이 저장소의 `data` 브랜치, 비공개는 따로 둔 비공개 저장소입니다.
 
+| 워크플로 | 시각 (KST) | 하는 일 | 저장 |
+|---|---|---|---|
+| [`opendart-daily`](.github/workflows/opendart-daily.yml) | 매일 19:37,<br>00:47, 06:17 | 코스피·코스닥 정기보고서의 목록과 주요 금액(어제 접수분까지), 종목 식별자 매핑, 최근 7일 공시, 코스피 재무제표, 사업부문 XBRL | 공개 |
+| [`macro-daily`](.github/workflows/macro-daily.yml) | 매일 01:47, 07:47 | 관세청·ECOS·EIA 지표 | 공개 |
+| [`krx-daily`](.github/workflows/krx-daily.yml) | 평일 14:23,<br>16:53, 20:23 | 한국 주식 일별 시세(전 종목, 금융위원회와 KRX Open API). 저녁과 이른 아침에는 최근 시세가 언제 나오는지 관측 | 비공개 |
+| [`live-forecast`](.github/workflows/live-forecast.yml) | 매일 일곱 번 확인,<br>토 12:17 정산 | 매달 첫 거래일 장이 열리기 전에 종목 순위 예측을 기록하고, 21거래일 뒤 결과와 맞춰 본다. 시세를 쓰는 H1·H2와 재무·공시를 쓰는 H3를 따로 기록하고, 기록의 지문을 공개한다 | 비공개,<br>지문은 공개 |
+| [`research`](.github/workflows/research.yml) | 수동 | 모델 실험(마지막 23개월은 읽지 않음), 고정된 모델의 진단과 평가, 재무·공시 신호를 쓰는 새 모델의 시험 | 비공개 |
+| [`assistant-eval`](.github/workflows/assistant-eval.yml) | 수동 | AI 어시스턴트 평가 세트를 실제 모델로 실행 | 실행 요약 |
+| [`tests`](.github/workflows/tests.yml) | push, PR | `pytest` (Python 3.12·3.13) | |
+
+- 손으로 돌릴 때 고르는 모드는 각 워크플로 파일에 설명이 있습니다.
 - `check`·`probe`는 저장하지 않고 인증키·연결·응답 구조만 확인합니다.
 - 한 공급원이 실패해도 다른 공급원은 계속합니다. 실패하면 받은 만큼과 수집 기록은 남기고 워크플로를 실패로 표시합니다.
-- `data` 브랜치에 쓰는 두 워크플로는 같은 concurrency 그룹이라 동시에 돌지 않습니다.
+- `data` 브랜치에 쓰는 수집 워크플로 두 개는 같은 concurrency 그룹이라 동시에 돌지 않습니다. 예측 지문이 그 사이에 올라가면 늦은 쪽이 다시 받아 이어 씁니다.
 - GitHub 예약 실행은 몇 시간씩 늦거나 건너뛰기도 해서, 같은 일을 하루에 여러 번 확인하고 이미 한 일은 건너뜁니다.
 - Actions 로그는 공개입니다. 인증키는 Secrets로만 넘기고, 비공개 데이터의 값은 로그에 출력하지 않습니다.
 
@@ -391,7 +398,7 @@ forecast_audit/ · experiments/                   실전 예측과 정산, 실�
 PRIVATE_STORE                                    비공개 저장소 표식 (비공개 저장소에만)
 ```
 
-주요 시리즈 (`series_id`): `dart_filings` · `dart_fs` · `dart_segments` · `dart_corp_master` · `kcs_itemtrade` · `bok_ecos` · `eia` · `krx_daily_price`·`fsc_krx_base`·`krx_openapi_daily`·`krx_openapi_base`(비공개)
+주요 시리즈 (`series_id`): `dart_filings` · `dart_periodic_index` · `dart_events` · `dart_fs` · `dart_fin_hist` · `dart_segments` · `dart_corp_master` · `kcs_itemtrade` · `bok_ecos` · `eia` · `krx_daily_price`·`fsc_krx_base`·`krx_openapi_daily`·`krx_openapi_base`(비공개)
 
 저장된 데이터를 읽는 예:
 
@@ -526,29 +533,30 @@ erDiagram
 질문 + 기준 시각(as_of, 사람이 정함)
   │
   ▼
-assistant/agent.py ── Claude 또는 GPT (Function Calling) ─────────────┐
-  │  assistant/llm_backends.py: 공급자별 도구 형식·요청·응답 변환        │
-  │  MCP 클라이언트 (stdio)                                              │ 도구 선택·호출 반복
-  ▼                                                                      │
-assistant/mcp_server.py  ◄───────────────────────────────────────────────┘
-  │  data_permissions · find_company · search_dart_filings · get_financials · list_macro_series · get_macro_series
-  ▼
-assistant/tools.py → PIT 저장소 (data 브랜치)    query_as_of(as_of, Purpose.LLM_INPUT)
+assistant/agent.py          Claude 또는 GPT가 도구를 고르고, 결과를 보고 또 고른다 (Function Calling)
+assistant/llm_backends.py   공급자마다 다른 도구 형식·요청·응답을 맞춘다
+  │  ▲
+  ▼  │  MCP (stdio)
+assistant/mcp_server.py     data_permissions · find_company · search_dart_filings
+                            get_financials · list_macro_series · get_macro_series
   │
   ▼
-submit_answer (답 + 주장별 evidence_id) → assistant/verify.py → VERIFIED / WARNING / ABSTAINED + 출처
+assistant/tools.py          PIT 저장소(data 브랜치)에서 query_as_of(as_of, Purpose.LLM_INPUT)
+
+submit_answer               답 + 주장마다 evidence_id
+  │
+  ▼
+assistant/verify.py         VERIFIED / WARNING / ABSTAINED + 출처
 ```
 
-| 지키는 것 | 방법 |
-|---|---|
-| 이용 조건 | 계약이 **LLM 입력**을 허용한 데이터만 도구가 돌려준다. 한국 주식 시세(재배포 금지)와 XBRL 부문 숫자는 어떤 도구로도 모델에 가지 않는다. 화면에서 주가를 물으면 모델은 종목과 기간만 고르고, 값은 화면에만 그린다([`app/private_prices.py`](app/private_prices.py)). 바깥 클라이언트에 여는 MCP 서버에는 이 도구가 없다 |
-| 미래 정보 차단 | 기준 시각은 사람이 정하고 Agent가 모든 도구 호출에 강제로 넣는다. 모델이 다른 시각을 넣으면 덮어쓰고 기록한다. 도구는 그 시각에 이용 가능했던 버전만 본다 |
-| 근거 연결 | 도구가 돌려주는 모든 값에 `evidence_id`(PIT revision)·출처 URL·가용 시각·계약 ID가 붙는다. 답의 숫자마다 근거를 달아 제출한다 |
-| 금액의 기간 | 같은 "당기" 칸이라도 분기보고서의 손익계산서는 석 달, 사업보고서는 사업연도 전체, 현금흐름표는 누적 금액이다. 도구가 행마다 실제 기간을 적어 한 해 금액을 최근 분기라고 답하지 않게 한다. 사업보고서에 없는 마지막 석 달 금액은 앞 분기까지의 누적을 빼서 계산하고, 계산한 값이라고 밝힌다 |
-| 숫자 검증 | 값(억원·조원 등 표시 단위 환산)·단위·기간·분기/누적/사업연도·연결/별도·지표 이름까지 근거 행과 대조한다. 근거 없는 숫자도 찾아낸다 |
-| 권한 최소화 | 도구는 읽기 전용(MCP `readOnlyHint`)이고 정해진 파라미터만 받는다. 코드 실행·웹·쓰기 도구는 없다 |
-| 프롬프트 인젝션 | 공시 제목 같은 외부 텍스트는 데이터로만 다루라고 지시하고(`untrusted_text` 표시), 그 텍스트를 따라 만든 숫자는 검증에서 걸린다 |
-| 감사 기록 | 단계마다 도구 이름·입력·오류·기준 시각 덮어쓰기·토큰을 남긴다 |
+- **이용 조건:** 계약이 **LLM 입력**을 허용한 데이터만 도구가 돌려줍니다. 한국 주식 시세(재배포 금지)와 XBRL 부문 숫자는 어떤 도구로도 모델에 가지 않습니다. 화면에서 주가를 물으면 모델은 종목과 기간만 고르고, 값은 화면에만 그립니다([`app/private_prices.py`](app/private_prices.py)). 바깥 클라이언트에 여는 MCP 서버에는 이 도구가 없습니다.
+- **미래 정보 차단:** 기준 시각은 사람이 정하고 Agent가 모든 도구 호출에 강제로 넣습니다. 모델이 다른 시각을 넣으면 덮어쓰고 기록합니다. 도구는 그 시각에 이용 가능했던 버전만 봅니다.
+- **근거 연결:** 도구가 돌려주는 모든 값에 `evidence_id`(PIT revision)·출처 URL·가용 시각·계약 ID가 붙습니다. 답의 숫자마다 근거를 달아 제출합니다.
+- **금액의 기간:** 같은 "당기" 칸이라도 분기보고서의 손익계산서는 석 달, 사업보고서는 사업연도 전체, 현금흐름표는 누적 금액입니다. 도구가 행마다 실제 기간을 적어 한 해 금액을 최근 분기라고 답하지 않게 합니다. 사업보고서에 없는 마지막 석 달 금액은 앞 분기까지의 누적을 빼서 계산하고, 계산한 값이라고 밝힙니다.
+- **숫자 검증:** 값(억원·조원 등 표시 단위 환산)·단위·기간·분기/누적/사업연도·연결/별도·지표 이름까지 근거 행과 대조합니다. 근거 없는 숫자도 찾아냅니다.
+- **권한 최소화:** 도구는 읽기 전용(MCP `readOnlyHint`)이고 정해진 파라미터만 받습니다. 코드 실행·웹·쓰기 도구는 없습니다.
+- **프롬프트 인젝션:** 공시 제목 같은 외부 텍스트는 데이터로만 다루라고 지시하고(`untrusted_text` 표시), 그 텍스트를 따라 만든 숫자는 검증에서 걸립니다.
+- **감사 기록:** 단계마다 도구 이름·입력·오류·기준 시각 덮어쓰기·토큰을 남깁니다.
 
 실행:
 
@@ -589,12 +597,12 @@ pytest -q
 streamlit run app/streamlit_app.py
 ```
 
-| 화면 | 보이는 것 | 여는 조건 |
-|---|---|---|
-| 모델 성적 | 질문별 판정, 연도별 순위 예측력, 새 모델의 합격 기준, 수익의 출처 | 누구나 |
-| 회사별 실적과 공시 | 분기·연간 실적(2015년부터, 분기는 2016년부터), 증자·자사주·잠정 실적 공시와 원문 링크 | 누구나 |
-| 이번 달 예측 | H1·H2가 매긴 종목 순위 | 비밀번호 |
-| AI에게 묻기 | 공시·재무·산업·거시 지표에 대한 답과 근거 (8절), 물어본 회사의 분기별 실적 그래프, 종목의 종가와 그래프(한 번에 1년까지) | 비밀번호 |
+| 화면 | 보이는 것 |
+|---|---|
+| 모델 성적 | 질문별 판정, 연도별 순위 예측력, 새 모델의 합격 기준, 수익의 출처 |
+| 회사별 실적과 공시 | 분기·연간 실적(2015년부터, 분기는 2016년부터), 증자·자사주·잠정 실적 공시와 원문 링크 |
+| 이번 달 예측<br>(비밀번호) | H1·H2가 매긴 종목 순위 |
+| AI에게 묻기<br>(비밀번호) | 공시·재무·산업·거시 지표에 대한 답과 근거 (8절), 물어본 회사의 분기별 실적 그래프, 종목의 종가와 그래프(한 번에 1년까지) |
 
 <img src="docs/images/results.png" width="60%" alt="모델 성적 화면. 순위를 맞히는 힘은 확인, 오를지 내릴지 맞히는 것은 아님, 비용을 뺀 수익은 미확인">
 
@@ -638,12 +646,12 @@ GitHub Actions 설정 (Settings → Secrets and variables → Actions):
 
 가이드 0-3의 원칙 가운데 코드에서 강제하는 것들입니다.
 
-- **권한 먼저:** 새 공급원은 약관 검토 → 계약 등록 → 수집기 순서. 권한이 확인되지 않으면 막는다 (`ContractRegistry.require`).
-- **PIT:** `available_at_utc`는 관측일을 복사해 만들지 않는다. 지금 값으로 과거를 채우지 않는다. 정정은 새 revision.
-- **재배포 금지 데이터는 공개 저장소에 쓰지 않는다:** `storage/visibility.py`가 쓰기 전에 막는다.
-- **비밀 값:** 인증키는 환경변수로만 받고 로그·오류·저장 기록에 남기지 않는다 (`collectors/base_client.py`).
-- **실패는 드러낸다:** 마지막 값을 최신처럼 쓰지 않는다. 페이지가 모자라거나 파일이 잘렸으면 저장하지 않고 오류로 남긴다.
-- **테스트:** 새 규칙에는 테스트를 붙인다. 네트워크 없이 가짜 전송으로 돌린다.
+- **권한 먼저:** 새 공급원은 약관 검토, 계약 등록, 수집기 순서로 더합니다. 권한이 확인되지 않으면 막습니다(`ContractRegistry.require`).
+- **PIT:** `available_at_utc`는 관측일을 복사해 만들지 않고, 지금 값으로 과거를 채우지 않습니다. 정정된 값은 새 버전으로 남깁니다.
+- **재배포 금지:** 재배포할 수 없는 자료를 공개 저장소에 쓰려고 하면 `storage/visibility.py`가 쓰기 전에 막습니다.
+- **비밀 값:** 인증키는 환경변수로만 받고 로그·오류·저장 기록에 남기지 않습니다(`collectors/base_client.py`).
+- **실패는 드러내기:** 마지막 값을 최신처럼 쓰지 않습니다. 페이지가 모자라거나 파일이 잘렸으면 저장하지 않고 오류로 남깁니다.
+- **테스트:** 새 규칙에는 테스트를 붙이고, 네트워크 없이 가짜 전송으로 돌립니다.
 
 ## 11. 다음 단계
 
