@@ -104,8 +104,7 @@ Gradient Boosting의 Rank IC가 0.109에서 0.094로 떨어졌습니다. 재무 
 
 ## 직접 한 일과 AI가 한 일
 
-혼자 진행한 프로젝트입니다. 무엇을 예측하고 어떤 자료를 쓸지 정하고, 합격 기준을 확정하고, 결과를 해석하는 일은 직접 했습니다. 코드는 Claude Code로
-작성했습니다. 세부 기준은 AI가 낸 안을 검토한 뒤 결과를 보기 전에 확정했습니다.
+무엇을 예측하고 어떤 자료를 쓸지 정하고, 합격 기준을 확정하고, 결과를 해석하는 일은 직접 했습니다. 코드는 Claude Code로 작성했습니다.
 
 > **English summary.** A personal machine learning project that ranks about 2,000 Korean stocks by how well each is expected to do against the others over the next month.
 > Prices, financial statements and filings are collected daily and stored point-in-time, and models only see what was knowable at each decision.
