@@ -8,6 +8,9 @@ name: live-forecast
 #   그래도 없거나 계산 중에 장이 열리면 실패로 표시한다 (기록하지 못한 채 초록으로 끝나지 않게).
 # - H3(재무·공시 신호, orchestration/live_change.py)는 아래 change 작업이 따로 기록한다. D 전날까지 접수된 보고서를 쓰므로
 #   차례가 D 전 마지막 평일이 지난 00:00 KST부터다. 한쪽이 실패해도 다른 쪽은 돈다.
+# - 기록을 저장한 뒤 판단일과 모델마다 기록 전체의 SHA-256을 공개 data 브랜치에 남긴다 (orchestration/live_fingerprint.py).
+#   기록이 비공개라서, 장이 열리기 전에 적었고 그 뒤로 고치지 않았다는 것을 밖에서 확인할 수 있게 하려는 것이다.
+#   정산할 때는 올린 지문과 지금 기록이 여전히 같은지 맞춰 본다.
 # - 토요일에는 정답이 나온 예측을 정산하고 실전 성적 요약을 남긴다 (세 모델 함께).
 # 로그에는 건수·성적 요약만 남는다 (시세·종목별 값 없음).
 on:
@@ -33,7 +36,6 @@ on:
 
 permissions:
   contents: read
-  actions: write              # D−2 종가가 아직 없으면 krx-daily 수집을 직접 실행(workflow_dispatch)하려고
 
 concurrency:
   group: live-forecast        # 수집(private-data)과 다른 그룹: 대기 중인 수집 실행을 밀어내지 않게
@@ -43,6 +45,9 @@ jobs:
   live:
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    permissions:
+      contents: write           # 예측 지문을 공개 data 브랜치에 남기려고
+      actions: write            # D−2 종가가 아직 없으면 krx-daily 수집을 직접 실행(workflow_dispatch)하려고
     outputs:
       due: ${{ steps.due.outputs.due }}
     defaults:
@@ -54,6 +59,8 @@ jobs:
       MODE: ${{ inputs.mode || (github.event.schedule == '17 3 * * 6' && 'settle' || 'forecast') }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false      # 쓰기 권한이 있는 토큰을 폴더에 남기지 않는다
       - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
@@ -116,6 +123,11 @@ jobs:
         run: |
           case "$DRY_DATE" in [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) ;; *) echo "날짜 형식 오류"; exit 2;; esac
           python -m orchestration.live_forecast --data-dir private_data --dry-run "$DRY_DATE"
+      - name: 점검 (올릴 예측 지문, 올리지 않음)
+        if: env.MODE == 'dryrun'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python -m orchestration.live_fingerprint --data-dir private_data --dry-run
       - name: 정산과 실전 성적 요약
         if: env.MODE == 'settle'
         run: python -m orchestration.live_forecast --data-dir private_data --settle
@@ -134,6 +146,16 @@ jobs:
             git pull -q --rebase origin "$(git rev-parse --abbrev-ref HEAD)"
           done
           exit 1
+      - name: 예측 지문 공개 (공개 data 브랜치)
+        if: env.MODE == 'forecast' && steps.due.outputs.due == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python -m orchestration.live_fingerprint --data-dir private_data
+      - name: 공개한 지문과 지금 기록이 같은지 확인
+        if: env.MODE == 'settle'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python -m orchestration.live_fingerprint --data-dir private_data --verify
 
   # H3. 같은 달 파일에 덧붙이므로 H1·H2의 기록을 저장한 뒤에 시작하고, 그쪽이 실패해도 돈다. H1·H2의 차례가 아니면 H3의
   # 차례도 아니라서 시작하지 않는다.
@@ -143,7 +165,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
-      contents: read
+      contents: write           # 예측 지문을 공개 data 브랜치에 남기려고
     defaults:
       run:
         shell: bash
@@ -153,6 +175,8 @@ jobs:
       MODE: ${{ inputs.mode || 'forecast' }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false      # 쓰기 권한이 있는 토큰을 폴더에 남기지 않는다
       - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
@@ -185,6 +209,7 @@ jobs:
           ref: data
           path: public_data
           fetch-depth: 1
+          persist-credentials: false
           sparse-checkout: |
             pit_versions/dart_fin_hist
             pit_versions/dart_periodic_index
@@ -228,3 +253,8 @@ jobs:
             git pull -q --rebase origin "$(git rev-parse --abbrev-ref HEAD)"
           done
           exit 1
+      - name: 예측 지문 공개 (공개 data 브랜치)
+        if: env.MODE == 'forecast' && steps.due.outputs.due == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python -m orchestration.live_fingerprint --data-dir private_data
