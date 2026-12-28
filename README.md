@@ -15,6 +15,8 @@
 모델 성적과 회사별 실적은 바로 볼 수 있고, 이번 달 예측과 AI에게 묻기는 비밀번호로 엽니다. 한동안 방문이 없으면 앱이 잠드는데, 화면의 버튼을 누르면
 다시 열립니다.
 
+**사용한 도구:** Python, pandas, NumPy, scikit-learn, Parquet(PyArrow), pytest, GitHub Actions, Streamlit, MCP, Claude·GPT API
+
 ## 확인한 것과 확인하지 못한 것
 
 | 질문 | 판정 | 결과 |
